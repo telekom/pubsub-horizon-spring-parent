@@ -4,12 +4,9 @@
 
 package de.telekom.eni.pandora.horizon.autoconfigure.cache;
 
-import de.telekom.eni.pandora.horizon.cache.config.CacheProperties;
 import de.telekom.eni.pandora.horizon.cache.config.LocalSubscriptionCacheProperties;
 import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
-import de.telekom.eni.pandora.horizon.cache.service.SubscriptionCacheReader;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.actuate.health.Status;
 
 import java.time.Clock;
@@ -27,25 +24,17 @@ class LocalSubscriptionCacheHealthIndicatorTest {
     private static final Instant NOW = Instant.parse("2026-10-06T10:00:00Z");
 
     private final LocalSubscriptionCache cache = mock(LocalSubscriptionCache.class);
-    private final SubscriptionCacheReader subscriptionCacheReader = mock(SubscriptionCacheReader.class);
-    @SuppressWarnings("unchecked")
-    private final ObjectProvider<SubscriptionCacheReader> subscriptionCacheReaderProvider = mock(ObjectProvider.class);
     private final LocalSubscriptionCacheProperties properties =
             new LocalSubscriptionCacheProperties();
     private final LocalSubscriptionCacheHealthIndicator indicator = new LocalSubscriptionCacheHealthIndicator(
-            cache, subscriptionCacheReaderProvider, properties, Clock.fixed(NOW, ZoneOffset.UTC));
+            cache, properties, Clock.fixed(NOW, ZoneOffset.UTC));
 
     @Test
-    void healthRequiresEffectiveReaderEvenWhenOldSnapshotExists() {
+    void staleBeyondGraceReportsFallbackSourceFromLocalStateOnly() {
         when(cache.getDiagnostics()).thenReturn(new LocalSubscriptionCache.Diagnostics(
                 LocalSubscriptionCache.Status.STALE, false, "snapshot-local", 3,
                 NOW.minusSeconds(600), "snapshot-new", "snapshot-new", NOW.minusSeconds(450)));
-        when(subscriptionCacheReaderProvider.getIfAvailable()).thenReturn(subscriptionCacheReader);
-        when(subscriptionCacheReader.isReady()).thenReturn(false, true);
 
-        var unavailable = indicator.health();
-        assertEquals(Status.UP, unavailable.getStatus());
-        assertEquals("unavailable", unavailable.getDetails().get("source"));
         var health = indicator.health();
         assertEquals(Status.UP, health.getStatus());
         assertEquals("fallback", health.getDetails().get("source"));
@@ -69,8 +58,6 @@ class LocalSubscriptionCacheHealthIndicatorTest {
     void healthReportsLocalSourceWhenLocalReadsAreAllowed() {
         when(cache.getDiagnostics()).thenReturn(new LocalSubscriptionCache.Diagnostics(
                 LocalSubscriptionCache.Status.FRESH, true, "snapshot-local", 3, NOW, "snapshot-local", null, null));
-        when(subscriptionCacheReaderProvider.getIfAvailable()).thenReturn(subscriptionCacheReader);
-        when(subscriptionCacheReader.isReady()).thenReturn(true);
 
         var health = indicator.health();
 
@@ -85,11 +72,10 @@ class LocalSubscriptionCacheHealthIndicatorTest {
         properties.setFallbackMode(LocalSubscriptionCacheProperties.Fallback.NONE);
         when(cache.getDiagnostics()).thenReturn(new LocalSubscriptionCache.Diagnostics(
                 LocalSubscriptionCache.Status.STALE, true, "snapshot-local", 3, NOW, null, null, NOW));
-        when(subscriptionCacheReaderProvider.getIfAvailable()).thenReturn(subscriptionCacheReader);
-        when(subscriptionCacheReader.isReady()).thenReturn(true);
 
         var health = indicator.health();
 
+        assertEquals("local", health.getDetails().get("source"));
         assertEquals("none", health.getDetails().get("fallbackMode"));
         assertEquals("zookeeper", health.getDetails().get("headSource"));
         assertEquals("none", health.getDetails().get("expectedSnapshotId"));
@@ -97,15 +83,26 @@ class LocalSubscriptionCacheHealthIndicatorTest {
     }
 
     @Test
-    void healthStaysUpWithoutReader() {
+    void uninitializedCacheRoutesToFallbackWhenConfigured() {
         when(cache.getDiagnostics()).thenReturn(new LocalSubscriptionCache.Diagnostics(
                 LocalSubscriptionCache.Status.UNINITIALIZED, false, null, 0, null, null, null, null));
-        when(subscriptionCacheReaderProvider.getIfAvailable()).thenReturn(null);
+
+        var health = indicator.health();
+
+        assertEquals(Status.UP, health.getStatus());
+        assertEquals("fallback", health.getDetails().get("source"));
+        assertEquals("none", health.getDetails().get("localSnapshotId"));
+    }
+
+    @Test
+    void uninitializedCacheWithoutFallbackIsUnavailable() {
+        properties.setFallbackMode(LocalSubscriptionCacheProperties.Fallback.NONE);
+        when(cache.getDiagnostics()).thenReturn(new LocalSubscriptionCache.Diagnostics(
+                LocalSubscriptionCache.Status.UNINITIALIZED, false, null, 0, null, null, null, null));
 
         var health = indicator.health();
 
         assertEquals(Status.UP, health.getStatus());
         assertEquals("unavailable", health.getDetails().get("source"));
-        assertEquals("none", health.getDetails().get("localSnapshotId"));
     }
 }

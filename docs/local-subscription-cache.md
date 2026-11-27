@@ -679,11 +679,12 @@ MongoDB load is not cancelled by a disconnect; its result is only prevented from
 ### Health
 
 `LocalSubscriptionCacheHealthIndicator` (`/actuator/health/localSubscriptionCache`) is diagnostic: it always reports
-`UP` and is not part of the readiness group.
+`UP` and is not part of the readiness group. It evaluates local cache state only and makes no Hazelcast or MongoDB
+calls, so probes on the aggregate `/actuator/health` never wait for the fallback.
 
 | Detail | Meaning |
 |---|---|
-| `source` | Effective reader: `local`, `fallback` or `unavailable` (then also `reason`) |
+| `source` | Where reads are routed, derived from local state: `local`, `fallback` (local reads not allowed, reads go to Hazelcast/MongoDB; their availability is not checked) or `unavailable` (local reads not allowed with `fallback-mode: none`) |
 | `fallbackMode` | Configured `fallback-mode` |
 | `headSource` | Always `zookeeper` |
 | `cacheStatus` | `UNINITIALIZED`, `FRESH` or `STALE` |

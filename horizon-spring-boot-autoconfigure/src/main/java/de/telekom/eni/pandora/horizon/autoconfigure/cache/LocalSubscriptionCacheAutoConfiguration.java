@@ -10,7 +10,6 @@ import lombok.extern.slf4j.Slf4j;
 import de.telekom.eni.pandora.horizon.cache.config.CacheProperties;
 import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
 import de.telekom.eni.pandora.horizon.cache.service.MongoSubscriptionSnapshotLoader;
-import de.telekom.eni.pandora.horizon.cache.service.SubscriptionCacheReader;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -266,10 +265,9 @@ public class LocalSubscriptionCacheAutoConfiguration {
     }
 
     /**
-     * Creates a diagnostic health indicator for the local cache and effective reader.
+     * Creates a diagnostic health indicator for the local cache that evaluates local state only.
      *
      * @param localSubscriptionCache local cache state to report
-     * @param subscriptionCacheReaderProvider provider for the effective reader, including fallback
      * @param cachePropertiesProvider provider for the configured fallback/read policy
      * @return local cache health indicator
      */
@@ -281,9 +279,8 @@ public class LocalSubscriptionCacheAutoConfiguration {
         havingValue = "true")
     public LocalSubscriptionCacheHealthIndicator localSubscriptionCacheHealthIndicator(
         LocalSubscriptionCache localSubscriptionCache,
-        ObjectProvider<SubscriptionCacheReader> subscriptionCacheReaderProvider,
         ObjectProvider<CacheProperties> cachePropertiesProvider) {
-        return new LocalSubscriptionCacheHealthIndicator(localSubscriptionCache, subscriptionCacheReaderProvider,
+        return new LocalSubscriptionCacheHealthIndicator(localSubscriptionCache,
             cachePropertiesProvider.getIfAvailable(CacheProperties::new).getLocalSubscriptionCache());
     }
 
