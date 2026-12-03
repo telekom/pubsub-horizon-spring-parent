@@ -128,7 +128,7 @@ public class JsonCacheService<T> {
         }
     }
 
-    private List<T> mapAll(Collection<HazelcastJsonValue> values) throws JsonCacheException {
+    private List<T> mapAll(Collection<HazelcastJsonValue> values) {
         var mappedValues = new ArrayList<T>();
 
         for (var value : values) {
@@ -136,8 +136,8 @@ public class JsonCacheService<T> {
                 var mappedValue = mapper.readValue(value.getValue(), mapClass);
                 mappedValues.add(mappedValue);
             } catch (JsonProcessingException e) {
-                var msg = String.format("Could not map json %s from hazelcast map %s to %s", value.getValue(), map.getName(), mapClass.getName());
-                throw new JsonCacheException(msg, e);
+                // One unreadable entry must not hide all other entries of the query.
+                log.error("Skipping json {} from hazelcast map {}, could not map it to {}", value.getValue(), map.getName(), mapClass.getName(), e);
             }
         }
         return mappedValues;
