@@ -6,10 +6,13 @@ package de.telekom.eni.pandora.horizon.filter;
 
 import com.fasterxml.jackson.core.JsonFactory;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionTrigger;
 import de.telekom.jsonfilter.operator.Operator;
+import de.telekom.jsonfilter.serde.OperatorDeserializer;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -125,5 +128,20 @@ class FailSafeOperatorTest {
         var raw = "{\"foo\":{}}";
 
         assertEquals(readTrigger(raw), readTrigger(raw));
+    }
+
+    @Test
+    void settingsOfTheCallingMapperApplyLikeWithTheStrictDeserializer() throws Exception {
+        var filter = "{\"advancedSelectionFilter\":{\"eq\":{\"field\":\"$.a\",\"value\":1.10}}}";
+        var strictModule = new SimpleModule().addDeserializer(Operator.class, new OperatorDeserializer());
+        var strictMapper = new ObjectMapper().configure(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, true).registerModule(strictModule);
+        var failSafeMapper = new ObjectMapper().configure(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS, true).registerModule(new FailSafeOperatorModule());
+
+        var strict = strictMapper.readValue(filter, SubscriptionTrigger.class).getAdvancedSelectionFilter();
+        var failSafe = failSafeMapper.readValue(filter, SubscriptionTrigger.class).getAdvancedSelectionFilter();
+
+        assertFalse(failSafe instanceof InvalidOperator);
+        assertEquals(strict.evaluate("{\"a\":1.1}").isMatch(), failSafe.evaluate("{\"a\":1.1}").isMatch());
+        assertEquals(strict.evaluate("{\"a\":1.10}").isMatch(), failSafe.evaluate("{\"a\":1.10}").isMatch());
     }
 }

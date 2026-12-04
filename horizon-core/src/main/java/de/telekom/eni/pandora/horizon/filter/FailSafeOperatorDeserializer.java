@@ -5,6 +5,7 @@
 package de.telekom.eni.pandora.horizon.filter;
 
 import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.ObjectCodec;
 import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.deser.std.StdDeserializer;
@@ -14,6 +15,7 @@ import de.telekom.jsonfilter.serde.OperatorDeserializer;
 import lombok.extern.slf4j.Slf4j;
 
 import java.io.IOException;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Parses a filter with json-filter's {@link OperatorDeserializer}, but returns an {@link InvalidOperator}
@@ -25,9 +27,14 @@ public class FailSafeOperatorDeserializer extends StdDeserializer<Operator> {
 
     private static final String ERROR_PREFIX = "Error: ";
 
-    // json-filter's deserializer calls p.getCodec().readTree(p). Always hand it a parser with a codec, so a
-    // parser without one cannot make it fail with a NullPointerException and mark a valid filter invalid.
-    private static final ObjectMapper TREE_CODEC = new ObjectMapper();
+    // json-filter's deserializer calls p.getCodec().readTree(p). It gets the codec of the calling mapper, so
+    // the mapper's settings apply to the filter values as before. A parser without a codec gets this one,
+    // otherwise json-filter would fail with a NullPointerException and a valid filter would be marked invalid.
+    private static final ObjectMapper FALLBACK_CODEC = new ObjectMapper();
+
+    // The cache parses every filter again on every query, so a broken filter would flood the log.
+    private static final long WARN_INTERVAL_MILLIS = 60_000;
+    private static final AtomicLong LAST_WARN_MILLIS = new AtomicLong();
 
     private final OperatorDeserializer delegate = new OperatorDeserializer();
 
@@ -42,17 +49,29 @@ public class FailSafeOperatorDeserializer extends StdDeserializer<Operator> {
         // JsonCacheService.mapAll skips such an entry, so it cannot break the query of other subscriptions.
         TokenBuffer buffer = ctxt.bufferForInputBuffering(p);
         buffer.copyCurrentStructure(p);
+        ObjectCodec codec = p.getCodec() != null ? p.getCodec() : FALLBACK_CODEC;
 
-        try (JsonParser tokens = buffer.asParser(TREE_CODEC)) {
+        try (JsonParser tokens = buffer.asParser(codec)) {
             tokens.nextToken();
             return delegate.deserialize(tokens, ctxt);
         } catch (IOException | RuntimeException e) {
             // RuntimeException too: json-filter leaks e.g. ClassCastException for {"in":{"field":"a","value":"x"}}.
-            // Debug only, the cache re-parses every filter on every query.
-            log.debug("Invalid advancedSelectionFilter, using InvalidOperator: {}", e.toString());
-            try (JsonParser tokens = buffer.asParser(TREE_CODEC)) {
-                return new InvalidOperator(TREE_CODEC.readTree(tokens), describe(e));
+            logInvalid(e);
+            try (JsonParser tokens = buffer.asParser(codec)) {
+                return new InvalidOperator(codec.readTree(tokens), describe(e));
             }
+        }
+    }
+
+    // At most one warning a minute, so that a fault that makes EVERY filter invalid (for example a json-filter
+    // upgrade that breaks parsing) is visible in the log. Everything else goes to debug.
+    private static void logInvalid(Exception e) {
+        long now = System.currentTimeMillis();
+        long last = LAST_WARN_MILLIS.get();
+        if (now - last >= WARN_INTERVAL_MILLIS && LAST_WARN_MILLIS.compareAndSet(last, now)) {
+            log.warn("Reading an invalid advancedSelectionFilter as InvalidOperator (logged at most once a minute): {}", e.toString());
+        } else {
+            log.debug("Reading an invalid advancedSelectionFilter as InvalidOperator: {}", e.toString());
         }
     }
 

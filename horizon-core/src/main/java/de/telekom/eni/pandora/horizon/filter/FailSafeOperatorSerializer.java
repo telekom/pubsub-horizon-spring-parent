@@ -15,7 +15,9 @@ import java.io.IOException;
 /**
  * Writes an {@link InvalidOperator} back as the JSON tree it was read from. json-filter's
  * {@link OperatorSerializer} does not know that type and would fail with a ClassCastException.
- * Numbers are written the way Jackson parsed them, so their formatting can change (1.10 becomes 1.1).
+ * Numbers are written the way Jackson parsed them as doubles, so they can change (1.10 becomes 1.1,
+ * 1e5 becomes 100000.0) and big values can lose precision. The write-back is meant to keep a faulty filter
+ * readable for the owner, not to be bit exact.
  */
 public class FailSafeOperatorSerializer extends StdSerializer<Operator> {
 

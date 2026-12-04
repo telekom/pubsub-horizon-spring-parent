@@ -136,13 +136,18 @@ public class JsonCacheService<T> {
                 var mappedValue = mapper.readValue(value.getValue(), mapClass);
                 mappedValues.add(mappedValue);
             } catch (JsonProcessingException e) {
-                // One unreadable entry must not hide all other entries of the query.
-                log.error("Skipping json {} from hazelcast map {}, could not map it to {}", value.getValue(), map.getName(), mapClass.getName(), e);
+                // One unreadable entry must not hide all other entries of the query. The query runs for every event,
+                // so the log line stays short: cut JSON, no stack trace.
+                log.error("Skipping unreadable entry of hazelcast map {} (not a {}): {} ... {}", map.getName(), mapClass.getSimpleName(), abbreviate(value.getValue()), e.getOriginalMessage());
             }
         }
         return mappedValues;
     }
 
+
+    private static String abbreviate(String json) {
+        return json.length() > 300 ? json.substring(0, 300) + "..." : json;
+    }
 
     private IMap<String, HazelcastJsonValue> getCacheMap() {
             try {
