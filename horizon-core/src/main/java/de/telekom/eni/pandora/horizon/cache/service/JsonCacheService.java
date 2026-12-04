@@ -128,7 +128,7 @@ public class JsonCacheService<T> {
         }
     }
 
-    private List<T> mapAll(Collection<HazelcastJsonValue> values) throws JsonCacheException {
+    private List<T> mapAll(Collection<HazelcastJsonValue> values) {
         var mappedValues = new ArrayList<T>();
 
         for (var value : values) {
@@ -136,13 +136,18 @@ public class JsonCacheService<T> {
                 var mappedValue = mapper.readValue(value.getValue(), mapClass);
                 mappedValues.add(mappedValue);
             } catch (JsonProcessingException e) {
-                var msg = String.format("Could not map json %s from hazelcast map %s to %s", value.getValue(), map.getName(), mapClass.getName());
-                throw new JsonCacheException(msg, e);
+                // One unreadable entry must not hide all other entries of the query. The query runs for every event,
+                // so the log line stays short: cut JSON, no stack trace.
+                log.error("Skipping unreadable entry of hazelcast map {} (not a {}): {} ... {}", map.getName(), mapClass.getSimpleName(), abbreviate(value.getValue()), e.getOriginalMessage());
             }
         }
         return mappedValues;
     }
 
+
+    private static String abbreviate(String json) {
+        return json.length() > 300 ? json.substring(0, 300) + "..." : json;
+    }
 
     private IMap<String, HazelcastJsonValue> getCacheMap() {
             try {

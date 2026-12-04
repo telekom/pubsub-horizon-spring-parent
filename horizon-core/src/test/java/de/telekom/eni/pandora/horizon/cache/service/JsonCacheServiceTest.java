@@ -13,6 +13,8 @@ import com.hazelcast.map.IMap;
 import de.telekom.eni.pandora.horizon.cache.fallback.SubscriptionCacheMongoFallback;
 import de.telekom.eni.pandora.horizon.cache.util.Query;
 import de.telekom.eni.pandora.horizon.exception.JsonCacheException;
+import de.telekom.eni.pandora.horizon.filter.FailSafeOperatorModule;
+import de.telekom.eni.pandora.horizon.filter.InvalidOperator;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.Subscription;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResourceSpec;
@@ -83,6 +85,69 @@ class JsonCacheServiceTest {
         verify(mockMap, times(1)).values(query.toSqlPredicate());
         assertFalse(result.isEmpty(), "Result should be filled");
         assertEquals(TEST_SUBSCRIPTION_ID, result.getFirst().getSpec().getSubscription().getSubscriptionId(), "SubscriptionId should match");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testGetQueryReturnsAllSubscriptionsWhenOneHasInvalidFilter() throws JsonCacheException {
+        IMap<String, HazelcastJsonValue> mockMap = mock(IMap.class);
+        when(hazelcastInstance.<String, HazelcastJsonValue>getMap(TEST_MAP_NAME)).thenReturn(mockMap);
+        when(mockMap.size()).thenReturn(2);
+
+        var healthy = new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"healthy\",\"trigger\":{\"advancedSelectionFilter\":{\"eq\":{\"field\":\"data.a\",\"value\":\"x\"}}}}}}");
+        var faulty = new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"faulty\",\"trigger\":{\"advancedSelectionFilter\":{\"op\":\"eq\",\"field\":\"data.a\",\"value\":\"x\"}}}}}");
+        Query query = Query.builder(SubscriptionResource.class)
+                .addMatcher("spec.subscription.type", TEST_SUBSCRIPTION_TYPE)
+                .build();
+        when(mockMap.values(query.toSqlPredicate())).thenReturn(List.of(faulty, healthy));
+
+        var service = new JsonCacheService<>(
+                SubscriptionResource.class,
+                mockMap,
+                new ObjectMapper().registerModule(new FailSafeOperatorModule()),
+                hazelcastInstance,
+                TEST_MAP_NAME
+        );
+
+        List<SubscriptionResource> result = service.getQuery(query);
+
+        assertEquals(2, result.size(), "A faulty filter must not remove any subscription from the result");
+        var faultyFilter = result.get(0).getSpec().getSubscription().getTrigger().getAdvancedSelectionFilter();
+        var healthyFilter = result.get(1).getSpec().getSubscription().getTrigger().getAdvancedSelectionFilter();
+        assertInstanceOf(InvalidOperator.class, faultyFilter);
+        assertFalse(faultyFilter.evaluate("{\"data\":{\"a\":\"x\"}}").isMatch());
+        assertTrue(healthyFilter.evaluate("{\"data\":{\"a\":\"x\"}}").isMatch());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testGetQuerySkipsEntriesThatCannotBeRead() throws JsonCacheException {
+        IMap<String, HazelcastJsonValue> mockMap = mock(IMap.class);
+        when(hazelcastInstance.<String, HazelcastJsonValue>getMap(TEST_MAP_NAME)).thenReturn(mockMap);
+        when(mockMap.size()).thenReturn(3);
+
+        // deeper than Jackson's nesting limit, the filter deserializer never gets a chance to isolate it
+        var tooDeep = "{\"and\":[".repeat(1100) + "{\"eq\":{\"field\":\"a\",\"value\":1}}" + "]}".repeat(1100);
+        var deepEntry = new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"deep\",\"trigger\":{\"advancedSelectionFilter\":" + tooDeep + "}}}}");
+        var brokenEntry = new HazelcastJsonValue("{\"spec\":");
+        var healthy = new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"healthy\"}}}");
+        Query query = Query.builder(SubscriptionResource.class)
+                .addMatcher("spec.subscription.type", TEST_SUBSCRIPTION_TYPE)
+                .build();
+        when(mockMap.values(query.toSqlPredicate())).thenReturn(List.of(deepEntry, brokenEntry, healthy));
+
+        var service = new JsonCacheService<>(
+                SubscriptionResource.class,
+                mockMap,
+                new ObjectMapper().registerModule(new FailSafeOperatorModule()),
+                hazelcastInstance,
+                TEST_MAP_NAME
+        );
+
+        List<SubscriptionResource> result = service.getQuery(query);
+
+        assertEquals(1, result.size());
+        assertEquals("healthy", result.getFirst().getSpec().getSubscription().getSubscriptionId());
     }
 
     @Test
