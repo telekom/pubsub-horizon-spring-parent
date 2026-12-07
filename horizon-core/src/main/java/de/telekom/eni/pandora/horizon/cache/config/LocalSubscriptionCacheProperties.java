@@ -32,7 +32,7 @@ public class LocalSubscriptionCacheProperties {
     // Re-check of the ZooKeeper activated head. Zero disables it.
     private Duration reconcileInterval = Duration.ofSeconds(60);
 
-    // Random initial offset of the periodic activated-head check.
+    // Maximum random offset added to every periodic activated-head check.
     private Duration headCheckJitter = Duration.ofSeconds(10);
 
     // Maximum random delay before loading a snapshot for prepared preloads and reconnects.

@@ -410,7 +410,7 @@ flowchart LR
     C -->|snapshot-sync-jitter: 10s<br/>random delay 0-10 s| FULL
     P -->|snapshot-sync-jitter: 10s<br/>random delay 0-10 s| PRE
     D -->|directly under watcher monitor| CACHE
-    T -->|connected<br/>reconcile-interval: 60s<br/>first offset: head-check-jitter: 10s| ACTIVE
+    T -->|connected<br/>reconcile-interval: 60s<br/>plus head-check-jitter: 0-10 s per run| ACTIVE
     X --> CLOSE --> STOP
 
     ZK -->|watch events| Thread
@@ -430,11 +430,11 @@ flowchart LR
 | Trigger | Behavior |
 |---|---|
 | Startup | Registers the connection listener, starts both watches and immediately reads both heads. Without a ZooKeeper connection, this first run waits for the first `CONNECTED` event and then runs without jitter. `getInitialReconciliation()` only signals that this first run finished; whether the cache is `FRESH` is decided by the [startup barrier](#startup-barrier). |
-| PREPARED changed | Delayed by `0..snapshot-sync-jitter`. A newer event replaces a pending one. A valid payload is only prepared, never activated. A removed ZNode discards the prepared candidate. Ignored while a reconnect reread is pending. |
-| ACTIVATED changed | Reconciled immediately; cancels a pending PREPARED task. Reads both heads; if ACTIVATED is already active and `FRESH`, a different PREPARED head may be preloaded instead. Ignored while a reconnect reread is pending, so the reconnect jitter also applies when the head changed during the outage. |
-| Periodic | Every `reconcile-interval` (first run offset by up to `head-check-jitter`), re-reads only ACTIVATED while connected. Does nothing while disconnected or while a reconnect reread is pending. `0s` disables it. |
+| PREPARED changed | Delayed by `0..snapshot-sync-jitter`. A newer event replaces a pending one. A valid payload is only prepared, never activated. A removed ZNode discards the prepared candidate. |
+| ACTIVATED changed | Reconciled immediately; cancels a pending PREPARED task and a pending reconnect reread, because this run reads both heads. If ACTIVATED is already active and `FRESH`, a different PREPARED head may be preloaded instead. |
+| Periodic | Runs `reconcile-interval` plus a new random offset of up to `head-check-jitter` after the previous run finished, and re-reads only ACTIVATED while connected. The new offset per run spreads pods that became synchronized, e.g. after the same slow snapshot load blocked all of them. Does nothing while disconnected. `0s` disables it. |
 | `SUSPENDED` / `LOST` | Both handled identically: cancel pending tasks, advance the connection epoch (closes the commit gate) and, on the first transition from connected, mark the cache unconfirmed. No MongoDB I/O. |
-| `RECONNECTED` (or `CONNECTED` after a failed first connection) | Advances the epoch and schedules a full reread after `0..snapshot-sync-jitter`. Until that reread starts, head events and periodic checks are held back; the reread then reads both current heads. A matching `FRESH` snapshot is kept; a matching `STALE` one is reactivated without reloading. |
+| `RECONNECTED` (or `CONNECTED` after a failed first connection) | Cancels a pending PREPARED task, advances the epoch and schedules a full reread after `0..snapshot-sync-jitter` (without delay for the first connection). The reread reads both current heads. A matching `FRESH` snapshot is kept; a matching `STALE` one is reactivated without reloading. If ACTIVATED changed during the outage, Curator reports `NODE_CHANGED` after the reconnect; the ACTIVATED event then cancels the delayed reread and reconciles immediately, so the reconnect jitter does not apply to this load. |
 | Shutdown | Stops accepting work, cancels delayed tasks, removes the listener, stops the executor and closes both Curator caches. Spring closes the Curator client separately. |
 
 `SUSPENDED` means the connection is interrupted while the ZooKeeper session may still be valid; `LOST` means Curator
@@ -642,7 +642,7 @@ with the prefix `<SERVICE>_CACHE_LOCAL_SUBSCRIPTION_CACHE_` (`STARLIGHT`, `COMET
 | `require-local-cache-at-startup` | `true` | `hazelcast-with-mongo-fallback` | Startup waits for the first `FRESH` snapshot. `none` always waits. With `false`, startup does not check Hazelcast either. |
 | `initial-snapshot-timeout` | `15s` | when startup waits | Maximum wait for the first `FRESH` snapshot; expiry fails startup. `0s` waits indefinitely. |
 | `reconcile-interval` | `60s` | all | Periodic ACTIVATED re-check while connected. `0s` disables it. |
-| `head-check-jitter` | `10s` | all | Random offset of the first periodic check. |
+| `head-check-jitter` | `10s` | all | Maximum random offset added to every periodic check. |
 | `snapshot-sync-jitter` | `10s` | all | Random delay before PREPARED preloads and reconnect rereads. `0s` disables it. |
 | `zoo-keeper.connect-string` | none | all | ZooKeeper connect string; required. |
 | `zoo-keeper.prepared-path` | none | all | Absolute ZNode path of the PREPARED head. |

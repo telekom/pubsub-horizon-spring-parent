@@ -50,6 +50,8 @@ import static org.mockito.Mockito.when;
 
 class ZooKeeperSubscriptionHeadWatcherTest {
 
+    private static final long PERIODIC_DELAY_THRESHOLD_MILLIS = 60_000;
+
     @Test
     void preparedEventsAreDebouncedAndUseLatestPayload() throws Exception {
         try (var server = new TestingServer();
@@ -217,26 +219,58 @@ class ZooKeeperSubscriptionHeadWatcherTest {
     }
 
     @Test
-    void headCheckJitterOnlyOffsetsFirstPeriodicReconciliation() throws Exception {
+    void headCheckJitterOffsetsEveryPeriodicReconciliation() throws Exception {
         try (var server = new TestingServer();
              var client = CuratorFrameworkFactory.newClient(server.getConnectString(), new RetryOneTime(100))) {
             client.start();
             assertTrue(client.blockUntilConnected(10, TimeUnit.SECONDS));
             var reconciler = mock(ZooKeeperSubscriptionHeadReconciler.class);
-            var scheduler = manualScheduler(new AtomicReference<>());
-            var initialDelay = org.mockito.ArgumentCaptor.forClass(Long.class);
-            var period = org.mockito.ArgumentCaptor.forClass(Long.class);
+            var periodicTask = new AtomicReference<Runnable>();
+            var scheduler = manualScheduler(periodicTask);
+            var delays = org.mockito.ArgumentCaptor.forClass(Long.class);
 
             try (var watcher = new ZooKeeperSubscriptionHeadWatcher(client,
                 "/subscriptions/prepared", "/subscriptions/activate", reconciler,
                 Duration.ofSeconds(60), Duration.ZERO, Duration.ofSeconds(10), scheduler)) {
                 watcher.start();
+                watcher.getInitialReconciliation().toCompletableFuture().get(10, TimeUnit.SECONDS);
+                periodicTask.get().run();
+                periodicTask.get().run();
 
-                verify(scheduler).scheduleWithFixedDelay(org.mockito.ArgumentMatchers.any(Runnable.class),
-                    initialDelay.capture(), period.capture(), org.mockito.ArgumentMatchers.eq(TimeUnit.MILLISECONDS));
-                assertThat(initialDelay.getValue()).isBetween(60_000L, 70_000L);
-                assertThat(period.getValue()).isEqualTo(60_000L);
+                verify(scheduler, never()).scheduleWithFixedDelay(org.mockito.ArgumentMatchers.any(Runnable.class),
+                    org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyLong(),
+                    org.mockito.ArgumentMatchers.any(TimeUnit.class));
+                // Each run schedules the next one with a new offset in [interval, interval + jitter].
+                verify(scheduler, times(3)).schedule(org.mockito.ArgumentMatchers.any(Runnable.class),
+                    delays.capture(), org.mockito.ArgumentMatchers.eq(TimeUnit.MILLISECONDS));
+                assertThat(delays.getAllValues()).allSatisfy(delay -> assertThat(delay).isBetween(60_000L, 70_000L));
+                verify(reconciler, times(2)).reconcileActivatedHead(anyGate());
             }
+        }
+    }
+
+    @Test
+    void closedWatcherSchedulesNoFurtherPeriodicReconciliation() throws Exception {
+        try (var server = new TestingServer();
+             var client = CuratorFrameworkFactory.newClient(server.getConnectString(), new RetryOneTime(100))) {
+            client.start();
+            assertTrue(client.blockUntilConnected(10, TimeUnit.SECONDS));
+            var reconciler = mock(ZooKeeperSubscriptionHeadReconciler.class);
+            var periodicTask = new AtomicReference<Runnable>();
+            var scheduler = manualScheduler(periodicTask);
+
+            var watcher = new ZooKeeperSubscriptionHeadWatcher(client,
+                "/subscriptions/prepared", "/subscriptions/activate", reconciler,
+                Duration.ofSeconds(60), Duration.ZERO, Duration.ofSeconds(10), scheduler);
+            watcher.start();
+            watcher.getInitialReconciliation().toCompletableFuture().get(10, TimeUnit.SECONDS);
+            var pendingTask = periodicTask.get();
+            watcher.close();
+
+            pendingTask.run();
+
+            verify(scheduler, times(1)).schedule(org.mockito.ArgumentMatchers.any(Runnable.class),
+                org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.any(TimeUnit.class));
         }
     }
 
@@ -313,7 +347,7 @@ class ZooKeeperSubscriptionHeadWatcherTest {
                 watcher.start();
                 watcher.getInitialReconciliation().toCompletableFuture().get(10, TimeUnit.SECONDS);
 
-                // A throwing periodic run would cancel all further runs of scheduleWithFixedDelay.
+                // A throwing periodic run is logged and still schedules the next run.
                 assertDoesNotThrow(() -> periodicTask.get().run());
                 assertDoesNotThrow(() -> periodicTask.get().run());
                 assertDoesNotThrow(watcher::onActivatedHeadChanged);
@@ -812,17 +846,15 @@ class ZooKeeperSubscriptionHeadWatcherTest {
             return null;
         }).when(scheduler).execute(org.mockito.ArgumentMatchers.any(Runnable.class));
         doAnswer(invocation -> {
-            periodicTask.set(invocation.getArgument(0));
-            return mock(ScheduledFuture.class);
-        }).when(scheduler).scheduleWithFixedDelay(
-            org.mockito.ArgumentMatchers.any(Runnable.class),
-            org.mockito.ArgumentMatchers.anyLong(),
-            org.mockito.ArgumentMatchers.anyLong(),
-            org.mockito.ArgumentMatchers.any(TimeUnit.class));
-        doAnswer(invocation -> {
-            delayedPreparedTask.set(invocation.getArgument(0));
-            delayedPreparedIntervalMillis.set(invocation.getArgument(1));
             var future = mock(ScheduledFuture.class);
+            long delayMillis = invocation.getArgument(1);
+            // Periodic checks use reconcile intervals of at least 60 s here; PREPARED and reconnect jitter is at most 10 s.
+            if (delayMillis >= PERIODIC_DELAY_THRESHOLD_MILLIS) {
+                periodicTask.set(invocation.getArgument(0));
+                return future;
+            }
+            delayedPreparedTask.set(invocation.getArgument(0));
+            delayedPreparedIntervalMillis.set(delayMillis);
             delayedPreparedFuture.set(future);
             return future;
         }).when(scheduler).schedule(

@@ -91,7 +91,7 @@ public class ZooKeeperSubscriptionHeadWatcher implements AutoCloseable {
      * @param reconciler reconciler that loads and activates snapshots
      * @param reconcileInterval interval for re-reading the activated head; zero disables periodic reconciliation
      * @param snapshotSyncJitter maximum random delay for prepared-head and reconnect reconciliation
-     * @param headCheckJitter maximum random initial offset of the periodic activated-head check
+     * @param headCheckJitter maximum random offset added to every periodic activated-head check
      */
     public ZooKeeperSubscriptionHeadWatcher(CuratorFramework client, String preparedPath, String activatedPath,
                                             ZooKeeperSubscriptionHeadReconciler reconciler,
@@ -110,7 +110,7 @@ public class ZooKeeperSubscriptionHeadWatcher implements AutoCloseable {
      * @param reconciler reconciler that loads and activates snapshots
      * @param reconcileInterval interval for re-reading the activated head; zero disables periodic reconciliation
      * @param snapshotSyncJitter maximum random delay for prepared-head and reconnect reconciliation
-     * @param headCheckJitter maximum random initial offset of the periodic activated-head check
+     * @param headCheckJitter maximum random offset added to every periodic activated-head check
      * @param executor scheduler used for watcher reconciliation tasks
      */
     ZooKeeperSubscriptionHeadWatcher(CuratorFramework client, String preparedPath, String activatedPath,
@@ -156,12 +156,7 @@ public class ZooKeeperSubscriptionHeadWatcher implements AutoCloseable {
         } else {
             log.info("ZooKeeper is not connected yet; initial subscription head reconciliation starts on first connection");
         }
-        if (reconcileIntervalMillis > 0) {
-            // The random first delay spreads periodic head reads of all pods; later runs keep the fixed interval.
-            executor.scheduleWithFixedDelay(this::reconcileActivatedHeadPeriodically,
-                reconcileIntervalMillis + randomDelayMillis(headCheckJitterMillis), reconcileIntervalMillis,
-                TimeUnit.MILLISECONDS);
-        }
+        schedulePeriodicReconciliation();
     }
 
     /**
@@ -330,7 +325,7 @@ public class ZooKeeperSubscriptionHeadWatcher implements AutoCloseable {
     }
 
     /**
-     * Periodically re-reads the activated ZooKeeper head while connected.
+     * Periodically re-reads the activated ZooKeeper head while connected, then schedules the next check.
      */
     private void reconcileActivatedHeadPeriodically() {
         long epoch;
@@ -340,8 +335,26 @@ public class ZooKeeperSubscriptionHeadWatcher implements AutoCloseable {
         try {
             tryRunInEpoch(epoch, reconciler::reconcileActivatedHead);
         } catch (RuntimeException | Error exception) {
-            // A throwable escaping scheduleWithFixedDelay would silently cancel all further runs.
             logUnexpectedFailure("Unexpected failure in periodic subscription head reconciliation", exception);
+        } finally {
+            synchronized (this) {
+                schedulePeriodicReconciliation();
+            }
+        }
+    }
+
+    /**
+     * Schedules the next periodic activated-head check after the reconcile interval plus a new random offset; must be
+     * called under the watcher monitor.
+     *
+     * <p>Drawing a new offset for every run spreads pods that became synchronized, e.g. after all of them were blocked
+     * by the same slow snapshot load. Nothing is scheduled after {@link #close()}, which shuts the executor down under
+     * the same monitor. A reconcile interval of zero disables periodic checks.</p>
+     */
+    private void schedulePeriodicReconciliation() {
+        if (watching && reconcileIntervalMillis > 0) {
+            executor.schedule(this::reconcileActivatedHeadPeriodically,
+                reconcileIntervalMillis + randomDelayMillis(headCheckJitterMillis), TimeUnit.MILLISECONDS);
         }
     }
 
