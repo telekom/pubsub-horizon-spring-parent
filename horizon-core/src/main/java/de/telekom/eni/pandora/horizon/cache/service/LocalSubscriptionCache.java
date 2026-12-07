@@ -265,7 +265,6 @@ public class LocalSubscriptionCache implements SubscriptionCacheReader {
      * @param snapshotHead validated head authorizing the snapshot to activate; it must have a non-blank snapshot ID
      * @throws IllegalArgumentException if the snapshot head is {@code null} or has no non-blank snapshot ID
      * @throws IllegalStateException if the prepared snapshot does not match the requested head, or no snapshot was prepared
-     * @throws SubscriptionCacheSnapshotException if the prepared snapshot is empty
      */
     public void activate(SubscriptionSnapshotHead snapshotHead) {
         requireSnapshotId(snapshotHead);
@@ -294,9 +293,6 @@ public class LocalSubscriptionCache implements SubscriptionCacheReader {
         }
         if (!requestedVersion.matches(prepared.version())) {
             throw new IllegalStateException("Prepared subscription snapshot does not match snapshot head to activate");
-        }
-        if (prepared.isEmpty()) {
-            throw new SubscriptionCacheSnapshotException("Cannot activate empty subscription snapshot");
         }
         var now = clock.instant();
         // Publish atomically; CacheState recalculates freshness against the expected and active versions.

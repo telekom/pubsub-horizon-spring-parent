@@ -157,16 +157,18 @@ class LocalSubscriptionCacheTest {
     }
 
     @Test
-    void shouldRejectActivationOfEmptySnapshot() {
+    void shouldActivateEmptySnapshot() {
         var head = snapshotHead("snapshot-1");
-        when(snapshotLoader.load(head)).thenReturn(snapshot("snapshot-1", List.of()));
+        head.setDocumentCount(0L);
+        when(snapshotLoader.load(head)).thenReturn(snapshot(head, List.of()));
+        cache.setExpectedHead(head);
 
         cache.prepare(head);
+        cache.activate(head);
 
-        var exception = assertThrows(SubscriptionCacheSnapshotException.class, () -> cache.activate(head));
-
-        assertEquals("Cannot activate empty subscription snapshot", exception.getMessage());
-        assertFalse(cache.isInitialized());
+        assertTrue(cache.isFresh());
+        assertEquals("snapshot-1", cache.getLocalSnapshotId().orElseThrow());
+        assertTrue(cache.findByEnvironmentAndEventType("production", "event").isEmpty());
     }
 
     @Test
@@ -540,7 +542,7 @@ class LocalSubscriptionCacheTest {
     @Test
     void rejectsInvalidExpectedHead() {
         var head = snapshotHead("first");
-        head.setDocumentCount(0L);
+        head.setDocumentCount(null);
 
         assertThrows(SubscriptionCacheSnapshotException.class, () -> cache.setExpectedHead(head));
         assertEquals(LocalSubscriptionCache.Status.UNINITIALIZED, cache.getStatus());

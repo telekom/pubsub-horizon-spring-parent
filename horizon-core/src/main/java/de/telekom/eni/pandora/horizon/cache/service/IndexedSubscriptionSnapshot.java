@@ -94,15 +94,6 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
         return new ArrayList<>(subscriptionsById.values());
     }
 
-    /**
-     * Indicates whether this snapshot contains no subscriptions.
-     *
-     * @return {@code true} if no subscription is indexed
-     */
-    boolean isEmpty() {
-        return subscriptionsById.isEmpty();
-    }
-
     /** Builds an indexed snapshot from subscription resources. */
     private static IndexedSubscriptionSnapshot fromSubscriptionResources(
             SnapshotVersion version,

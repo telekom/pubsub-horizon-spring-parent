@@ -15,24 +15,24 @@ public final class SubscriptionSnapshotHeads {
     }
 
     /**
-     * Validates a snapshot head.
+     * Validates a snapshot head. {@code created} is optional; a {@code documentCount} of {@code 0} describes an empty
+     * snapshot.
      *
      * @param head head to validate
      * @return the same head
-     * @throws SubscriptionCacheSnapshotException if snapshotId is blank, documentCount is not positive,
-     *                                            or created is missing
+     * @throws SubscriptionCacheSnapshotException if snapshotId is blank, or documentCount is missing or negative
      */
     public static SubscriptionSnapshotHead requireValid(SubscriptionSnapshotHead head) {
         if (head == null || head.getSnapshotId() == null || head.getSnapshotId().isBlank()) {
             throw new SubscriptionCacheSnapshotException("Invalid subscription snapshot head: missing snapshotId");
         }
-        if (head.getDocumentCount() == null || head.getDocumentCount() <= 0) {
+        if (head.getDocumentCount() == null) {
             throw new SubscriptionCacheSnapshotException("Invalid subscription snapshot head " + head.getSnapshotId()
-                + ": documentCount must be positive");
+                + ": missing documentCount");
         }
-        if (head.getCreated() == null) {
+        if (head.getDocumentCount() < 0) {
             throw new SubscriptionCacheSnapshotException("Invalid subscription snapshot head " + head.getSnapshotId()
-                + ": missing created");
+                + ": documentCount must not be negative");
         }
         return head;
     }

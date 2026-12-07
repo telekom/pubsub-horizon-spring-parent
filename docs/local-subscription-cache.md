@@ -101,13 +101,14 @@ Two heads reference the "same snapshot" if they have the same `snapshotId` (`Sub
 | Field | Validation | Identity |
 |---|---|---|
 | `snapshotId` | required, not blank | compared |
-| `documentCount` | required, `> 0`; must equal the number of loaded entries | not compared |
-| `created` | required; ISO-8601 with offset (`Z`, `+02:00`) | not compared |
+| `documentCount` | required, `>= 0`; must equal the number of loaded entries. `0` describes an empty snapshot. | not compared |
+| `created` | optional; ISO-8601 with offset (`Z`, `+02:00`) | not compared |
 | `id` and unknown fields (e.g. `resumeToken`, `history` written by Quasar) | ignored | not compared |
 
 A head with an unchanged `snapshotId` but a different `documentCount` or `created` is therefore treated as the
 already active or prepared snapshot: it is neither reloaded nor checked against the entries again. Publishers must
-never reuse a `snapshotId` for different content. Invalid heads raise `SubscriptionCacheSnapshotException`.
+never reuse a `snapshotId` for different content. Invalid heads raise `SubscriptionCacheSnapshotException`; the
+ZooKeeper head parser already rejects them, so an invalid head is handled like an unreadable one.
 
 Example head payload in ZooKeeper (unknown fields omitted):
 
@@ -174,7 +175,6 @@ classDiagram
         ~getById(subscriptionId)
         ~findByEnvironmentAndEventType(environment, eventType)
         ~getAll()
-        ~isEmpty()
     }
     class SnapshotVersion {
         <<record>>
@@ -349,7 +349,7 @@ but it cannot repair a violated contract.
 | All entries of a snapshot are written to `snapshot-collection` before PREPARED or ACTIVATED references it. | Yes, via `documentCount` |
 | Each entry contains `snapshotId`, `subscriptionId` and the complete subscription custom resource in `resource`, in the same JSON structure as in Hazelcast. | Partly: `resource` must be mappable; the entry-level `subscriptionId` is not checked against the resource |
 | Each `resource` has `spec.subscription.subscriptionId`, `spec.subscription.type` and `spec.environment`; subscription IDs are unique within a snapshot. | Yes |
-| `documentCount` is the exact number of entries with this `snapshotId` and is greater than `0`. | Yes |
+| `documentCount` is the exact number of entries with this `snapshotId`; `0` is allowed for an empty subscription set. | Yes |
 | A `snapshotId` is never reused for different content, and entries of a published snapshot are never modified. Entries are loaded by `snapshotId` only. | No |
 | Entries are deleted only when neither PREPARED nor ACTIVATED references their snapshot. | No; deleted entries cause a count mismatch |
 | `snapshot-collection` has an index on `snapshotId`; otherwise every pod load scans the collection. | No |
@@ -361,12 +361,14 @@ Behavior when the contract is violated:
 | Violation | Running pods | New pods | Signals |
 |---|---|---|---|
 | Invalid or duplicate entry, count mismatch, deleted entries | When ACTIVATED references the snapshot: keep the previous snapshot and become `STALE`; local reads during grace, then fallback (`none`: stale local reads). Retried on every head event and `reconcile-interval`. A failed PREPARED preload is only logged; status and counters are unchanged. | Stay `UNINITIALIZED`; startup fails after `initial-snapshot-timeout` if the local cache is required | `failures_total{reason="activation"}`, `snapshot_behind`, log `Could not activate subscription snapshot`; for PREPARED only log `Could not preload PREPARED subscription snapshot` |
-| Invalid ACTIVATED head (e.g. missing `createdAt`, `documentCount` not positive) | Same as a missing ACTIVATED head: `STALE`, grace, then fallback | Startup fails if the local cache is required | `failures_total{reason="zookeeper_head_read"}`, log `Could not read ACTIVATED subscription head` |
+| Invalid ACTIVATED head (e.g. blank `snapshotId`, missing or negative `documentCount`) | Same as a missing ACTIVATED head: `STALE`, grace, then fallback | Startup fails if the local cache is required | `failures_total{reason="zookeeper_head_read"}`, log `Could not read ACTIVATED subscription head` |
 
-An empty subscription set cannot be published because `documentCount` must be positive. In such an environment the
-ACTIVATED head is missing or invalid, so new pods fail startup whenever the local cache is required (default, and
-always with `fallback-mode: none`). Environments that may have no subscriptions should keep the local cache disabled
-or use `hazelcast-with-mongo-fallback` with `require-local-cache-at-startup: false`.
+A snapshot with `documentCount: 0` describes an empty subscription set. Pods activate it like any other snapshot; all
+local reads then return empty results. Quasar currently cannot publish such a snapshot, because it writes the entries
+with a bulk write that rejects an empty list. Until Quasar supports it, an environment without subscriptions has no
+ACTIVATED head, so new pods fail startup whenever the local cache is required (default, and always with
+`fallback-mode: none`). Such environments should keep the local cache disabled or use `hazelcast-with-mongo-fallback`
+with `require-local-cache-at-startup: false`.
 
 ### Watcher triggers
 
@@ -481,10 +483,9 @@ candidate through one atomic reference update.
 | `prepare` | Valid head and complete entries | Stored as `preparedSnapshot` | Unchanged |
 | `prepare` | Head matches the active or prepared snapshot (same `snapshotId`, even if `documentCount` or `created` differ) | Skipped; no reload | Unchanged |
 | `prepare` | Invalid head or entry, duplicate ID, count mismatch, load timeout | Fails; existing cache state is unchanged | Unchanged |
-| `activate` | Prepared snapshot matches the head and is non-empty | Becomes active atomically | New snapshot |
+| `activate` | Prepared snapshot matches the head | Becomes active atomically, also if it is empty | New snapshot |
 | `activate` | Head matches the already active snapshot | Idempotent; freshness re-evaluated | Unchanged |
 | `activate` | No prepared snapshot, or prepared snapshot does not match | `IllegalStateException` | Unchanged |
-| `activate` | Prepared snapshot is empty | `SubscriptionCacheSnapshotException` | Unchanged |
 
 Entry validation rejects missing `resource`, `spec` or `spec.subscription`, a missing subscription ID, environment or
 event type, and duplicate subscription IDs. After a failed activation the reconciler discards the prepared candidate
@@ -761,7 +762,7 @@ Guaranteed:
 
 - atomic snapshot switch within one pod; no partially built snapshot is visible;
 - lock-free in-memory reads;
-- the previous active snapshot is kept when preparation or activation fails; empty snapshots are never activated;
+- the previous active snapshot is kept when preparation or activation fails;
 - only the ZooKeeper ACTIVATED head authorizes activation, and nothing is activated after a disconnect;
 - bounded stale reads with `hazelcast-with-mongo-fallback`.
 

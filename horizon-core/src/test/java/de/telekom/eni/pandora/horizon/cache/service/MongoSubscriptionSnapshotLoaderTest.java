@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -103,6 +104,17 @@ class MongoSubscriptionSnapshotLoaderTest {
 
         assertThrows(SubscriptionCacheSnapshotException.class, () -> loader.load(head));
         verify(mongoTemplate, never()).getCollection(anyString());
+    }
+
+    @Test
+    void shouldLoadEmptySnapshot() {
+        var head = snapshotHead("snapshot-1", 0L);
+        returnEntries();
+
+        var snapshot = loader.load(head);
+
+        assertEquals("snapshot-1", snapshot.snapshotId());
+        assertTrue(snapshot.subscriptionsById().isEmpty());
     }
 
     @Test

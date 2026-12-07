@@ -50,21 +50,25 @@ class SubscriptionSnapshotHeadsTest {
     }
 
     @Test
-    void requireValidRejectsMissingIdNonPositiveCountAndMissingCreated() {
+    void requireValidAcceptsEmptySnapshotAndMissingCreated() {
         var valid = head("snapshot", 1L, 0L);
         assertSame(valid, SubscriptionSnapshotHeads.requireValid(valid));
+        var empty = head("snapshot", 0L, 0L);
+        assertSame(empty, SubscriptionSnapshotHeads.requireValid(empty));
+        var withoutCreated = head("snapshot", 1L, 0L);
+        withoutCreated.setCreated(null);
+        assertSame(withoutCreated, SubscriptionSnapshotHeads.requireValid(withoutCreated));
+    }
 
+    @Test
+    void requireValidRejectsMissingIdAndMissingOrNegativeCount() {
         assertThrows(SubscriptionCacheSnapshotException.class, () -> SubscriptionSnapshotHeads.requireValid(null));
         assertThrows(SubscriptionCacheSnapshotException.class,
             () -> SubscriptionSnapshotHeads.requireValid(head(" ", 1L, 0L)));
         assertThrows(SubscriptionCacheSnapshotException.class,
-            () -> SubscriptionSnapshotHeads.requireValid(head("snapshot", 0L, 0L)));
-        assertThrows(SubscriptionCacheSnapshotException.class,
             () -> SubscriptionSnapshotHeads.requireValid(head("snapshot", null, 0L)));
-        var withoutCreatedAt = head("snapshot", 1L, 0L);
-        withoutCreatedAt.setCreated(null);
         assertThrows(SubscriptionCacheSnapshotException.class,
-            () -> SubscriptionSnapshotHeads.requireValid(withoutCreatedAt));
+            () -> SubscriptionSnapshotHeads.requireValid(head("snapshot", -1L, 0L)));
     }
 
     private static SubscriptionSnapshotHead head(String snapshotId, Long documentCount, long createdAtMillis) {

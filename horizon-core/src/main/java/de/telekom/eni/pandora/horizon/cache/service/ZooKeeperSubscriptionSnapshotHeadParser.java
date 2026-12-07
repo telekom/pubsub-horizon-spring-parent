@@ -8,7 +8,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
 import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
-import org.apache.commons.lang3.StringUtils;
 
 import java.io.IOException;
 import java.time.OffsetDateTime;
@@ -32,6 +31,9 @@ public class ZooKeeperSubscriptionSnapshotHeadParser {
     /**
      * Parses a ZooKeeper head; {@code id} and unknown fields are ignored, {@code created} accepts any ISO-8601 offset.
      *
+     * <p>The head is validated with {@link SubscriptionSnapshotHeads#requireValid(SubscriptionSnapshotHead)}, so an
+     * invalid head is handled like an unreadable one.</p>
+     *
      * @param data serialized JSON head
      * @return the validated head
      * @throws SubscriptionCacheSnapshotException if the payload is malformed or invalid
@@ -39,11 +41,7 @@ public class ZooKeeperSubscriptionSnapshotHeadParser {
     public SubscriptionSnapshotHead parse(byte[] data) {
         try {
             var snapshotHead = objectMapper.readValue(data, SubscriptionSnapshotHead.class);
-            if (StringUtils.isEmpty(snapshotHead.getSnapshotId())) {
-                throw new SubscriptionCacheSnapshotException("Field validation of zookeeper subscription head failed");
-            }
-
-            return snapshotHead;
+            return SubscriptionSnapshotHeads.requireValid(snapshotHead);
         } catch (IOException ex) {
             throw new SubscriptionCacheSnapshotException("Invalid ZooKeeper subscription head", ex);
         }
