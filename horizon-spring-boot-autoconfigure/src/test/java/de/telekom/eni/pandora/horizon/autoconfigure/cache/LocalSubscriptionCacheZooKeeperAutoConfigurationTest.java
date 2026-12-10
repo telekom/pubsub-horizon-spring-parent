@@ -42,7 +42,7 @@ import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
-class SubscriptionZooKeeperClientTest {
+class LocalSubscriptionCacheZooKeeperAutoConfigurationTest {
 
     private final ApplicationContextRunner contextRunner = new ApplicationContextRunner()
         .withUserConfiguration(TestProperties.class)
