@@ -18,7 +18,9 @@ import io.fabric8.kubernetes.client.utils.Serialization;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
 
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
@@ -40,9 +42,9 @@ class FailSafeOperatorRegistrationTest {
         var hazelcast = mock(HazelcastInstance.class);
         IMap<String, HazelcastJsonValue> map = mock(IMap.class);
         when(hazelcast.<String, HazelcastJsonValue>getMap("subscriptions.subscriber.horizon.telekom.de.v1")).thenReturn(map);
-        when(map.values(any(com.hazelcast.query.Predicate.class))).thenReturn(List.of(
-                new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"faulty\",\"trigger\":{\"advancedSelectionFilter\":" + INVALID_FILTER + "}}}}"),
-                new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"other\"}}}")));
+        when(map.entrySet(any(com.hazelcast.query.Predicate.class))).thenReturn(new LinkedHashSet<>(List.of(
+                Map.entry("faulty", new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"faulty\",\"trigger\":{\"advancedSelectionFilter\":" + INVALID_FILTER + "}}}}")),
+                Map.entry("other", new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"other\"}}}")))));
 
         var cache = new JsonCacheAutoconfiguration().subscriptionCache(
                 hazelcast, mock(ApplicationEventPublisher.class), mock(SubscriptionsMongoRepo.class), new MongoProperties());
