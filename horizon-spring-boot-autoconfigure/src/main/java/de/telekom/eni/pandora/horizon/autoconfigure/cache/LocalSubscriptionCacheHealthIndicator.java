@@ -76,6 +76,7 @@ public class LocalSubscriptionCacheHealthIndicator implements HealthIndicator {
             .withDetail("cacheStatus", diagnostics.status().name())
             .withDetail("localSnapshotId", orNone(diagnostics.activeSnapshotId()))
             .withDetail("subscriptionCount", diagnostics.subscriptionCount())
+            .withDetail("invalidEntryCount", localSubscriptionCache.getActiveSnapshotInvalidEntryCount())
             .withDetail("activatedAt", orNone(diagnostics.activatedAt()))
             .withDetail("expectedSnapshotId", orNone(diagnostics.expectedSnapshotId()))
             .withDetail("pendingSnapshotId", orNone(diagnostics.pendingSnapshotId()));

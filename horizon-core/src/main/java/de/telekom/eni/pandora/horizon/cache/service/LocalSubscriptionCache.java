@@ -257,6 +257,15 @@ public class LocalSubscriptionCache implements SubscriptionCacheReader {
     }
 
     /**
+     * Returns the number of invalid entries that were skipped while loading the active snapshot.
+     *
+     * @return skipped entry count of the active snapshot, {@code 0} if none is active
+     */
+    public int getActiveSnapshotInvalidEntryCount() {
+        return cacheState.get().activeSnapshot().invalidEntryCount();
+    }
+
+    /**
      * Atomically publishes a prepared snapshot when its identity matches the supplied head. Identity is the
      * {@code snapshotId} only; {@code documentCount} and {@code created} are ignored. An already active matching
      * snapshot is reused without touching a pending prepared snapshot. The cache becomes FRESH only if the activated

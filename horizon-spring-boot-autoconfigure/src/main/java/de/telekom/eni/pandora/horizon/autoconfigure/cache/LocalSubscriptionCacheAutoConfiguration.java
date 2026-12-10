@@ -145,13 +145,14 @@ public class LocalSubscriptionCacheAutoConfiguration {
             // Keys match the horizon.cache.local-subscription-cache properties.
             log.info("Local subscription cache configuration: fallback-mode={}, stale-local-cache-read-grace-period={}, "
                     + "zoo-keeper.prepared-path={}, zoo-keeper.activated-path={}, reconcile-interval={}, "
-                    + "snapshot-sync-jitter={}, head-check-jitter={}",
+                    + "snapshot-sync-jitter={}, head-check-jitter={}, max-invalid-snapshot-entries={}",
                 fallbackMode.name().toLowerCase(Locale.ROOT).replace('_', '-'),
                 fallbackMode == LocalSubscriptionCacheProperties.Fallback.NONE
                     ? "unlimited" : formatDuration(localCacheProperties.getStaleLocalCacheReadGracePeriod()),
                 preparedPath, activatedPath, formatDuration(localCacheProperties.getReconcileInterval()),
                 formatDuration(localCacheProperties.getSnapshotSyncJitter()),
-                formatDuration(localCacheProperties.getHeadCheckJitter()));
+                formatDuration(localCacheProperties.getHeadCheckJitter()),
+                localCacheProperties.getMaxInvalidSnapshotEntries());
             return new ZooKeeperSubscriptionHeadWatcher(client, preparedPath, activatedPath, reconciler,
                 localCacheProperties.getReconcileInterval(), localCacheProperties.getSnapshotSyncJitter(),
                 localCacheProperties.getHeadCheckJitter());
@@ -261,7 +262,8 @@ public class LocalSubscriptionCacheAutoConfiguration {
         return new LocalSubscriptionCache(new MongoSubscriptionSnapshotLoader(
             mongoConfigTemplate,
             localCacheProperties.getSnapshotCollection(),
-            localCacheProperties.getMongoLoadTimeout()), staleLocalCacheReadGracePeriod);
+            localCacheProperties.getMongoLoadTimeout(),
+            localCacheProperties.getMaxInvalidSnapshotEntries()), staleLocalCacheReadGracePeriod);
     }
 
     /**

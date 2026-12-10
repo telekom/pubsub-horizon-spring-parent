@@ -38,6 +38,10 @@ public class LocalSubscriptionCacheProperties {
     // Maximum random delay before loading a snapshot for prepared preloads and reconnects.
     private Duration snapshotSyncJitter = Duration.ofSeconds(10);
 
+    // Unreadable or duplicate snapshot entries that are skipped before the whole snapshot is rejected. Zero rejects
+    // a snapshot on the first invalid entry.
+    private int maxInvalidSnapshotEntries = 10;
+
     // ZooKeeper related settings
     private ZooKeeperProperties zooKeeper = new ZooKeeperProperties();
 

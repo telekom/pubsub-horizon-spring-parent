@@ -11,7 +11,10 @@ import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -20,12 +23,13 @@ import java.util.Optional;
  * Immutable lookup indexes for one complete subscription snapshot.
  *
  * <p>The snapshot supports direct lookup by subscription ID and lookup by
- * environment plus event type. Duplicate IDs and invalid subscription data
- * are rejected while the snapshot is built.</p>
+ * environment plus event type. Entries with invalid subscription data and all entries sharing a duplicate ID are
+ * skipped up to the limit of the supplied {@link InvalidSnapshotEntries}; beyond it the snapshot is rejected.</p>
  */
 record IndexedSubscriptionSnapshot(SnapshotVersion version,
                                    Map<String, SubscriptionResource> subscriptionsById,
-                                   Map<EnvironmentEventTypeKey, List<SubscriptionResource>> subscriptionsByEnvironmentAndEventType) {
+                                   Map<EnvironmentEventTypeKey, List<SubscriptionResource>> subscriptionsByEnvironmentAndEventType,
+                                   int invalidEntryCount) {
 
     /**
      * Creates the initial empty snapshot.
@@ -33,11 +37,11 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
      * @return an empty snapshot that has not been activated
      */
     static IndexedSubscriptionSnapshot empty() {
-        return new IndexedSubscriptionSnapshot(null, Map.of(), Map.of());
+        return new IndexedSubscriptionSnapshot(null, Map.of(), Map.of(), 0);
     }
 
     /**
-     * Builds an indexed snapshot from persisted snapshot entries.
+     * Builds an indexed snapshot from persisted snapshot entries and rejects it on the first invalid entry.
      *
      * @param snapshotHead metadata of the persisted snapshot
      * @param entries persisted subscription entries
@@ -45,14 +49,46 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
      */
     static IndexedSubscriptionSnapshot fromSnapshotEntries(SubscriptionSnapshotHead snapshotHead,
                                                              List<SubscriptionSnapshotEntry> entries) {
-        var resources = new ArrayList<SubscriptionResource>(entries.size());
+        return fromSnapshotEntries(snapshotHead, entries, new InvalidSnapshotEntries(0));
+    }
+
+    /**
+     * Builds an indexed snapshot from persisted snapshot entries, skipping invalid entries within the given limit.
+     *
+     * @param snapshotHead metadata of the persisted snapshot
+     * @param entries persisted subscription entries
+     * @param invalidEntries collector of skipped entries for this load, including entries skipped before indexing
+     * @return an indexed snapshot
+     */
+    static IndexedSubscriptionSnapshot fromSnapshotEntries(SubscriptionSnapshotHead snapshotHead,
+                                                             List<SubscriptionSnapshotEntry> entries,
+                                                             InvalidSnapshotEntries invalidEntries) {
+        var subscriptionsById = new LinkedHashMap<String, SubscriptionResource>();
+        var duplicateIds = new HashSet<String>();
         for (var entry : entries) {
             if (entry == null || entry.getResource() == null) {
-                throw new SubscriptionCacheSnapshotException("Invalid subscription snapshot entry without resource");
+                invalidEntries.reject(entry == null ? null : entry.getSubscriptionId(),
+                    new SubscriptionCacheSnapshotException("Invalid subscription snapshot entry without resource"));
+                continue;
             }
-            resources.add(entry.getResource());
+            var resource = entry.getResource();
+            var validationError = validationError(resource);
+            if (validationError != null) {
+                invalidEntries.reject(entry.getSubscriptionId(), new SubscriptionCacheSnapshotException(validationError));
+                continue;
+            }
+            var subscriptionId = resource.getSpec().getSubscription().getSubscriptionId();
+            if (duplicateIds.contains(subscriptionId) || subscriptionsById.putIfAbsent(subscriptionId, resource) != null) {
+                // Entry order is not defined, so no copy of a duplicate ID is kept.
+                var duplicate = new SubscriptionCacheSnapshotException("Duplicate subscription id: " + subscriptionId);
+                if (duplicateIds.add(subscriptionId)) {
+                    subscriptionsById.remove(subscriptionId);
+                    invalidEntries.reject(subscriptionId, duplicate);
+                }
+                invalidEntries.reject(subscriptionId, duplicate);
+            }
         }
-        return fromSubscriptionResources(SnapshotVersion.from(snapshotHead), resources);
+        return index(SnapshotVersion.from(snapshotHead), subscriptionsById.values(), invalidEntries.count());
     }
 
     /** Returns the snapshot ID of this snapshot, or {@code null} for the empty snapshot. */
@@ -94,21 +130,17 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
         return new ArrayList<>(subscriptionsById.values());
     }
 
-    /** Builds an indexed snapshot from subscription resources. */
-    private static IndexedSubscriptionSnapshot fromSubscriptionResources(
+    /** Builds the lookup indexes from validated subscription resources with unique IDs. */
+    private static IndexedSubscriptionSnapshot index(
             SnapshotVersion version,
-            List<? extends SubscriptionResource> resources) {
+            Collection<SubscriptionResource> resources,
+            int invalidEntryCount) {
         var subscriptionsById = new HashMap<String, SubscriptionResource>();
         var subscriptionsByEnvironmentAndEventType = new HashMap<EnvironmentEventTypeKey, List<SubscriptionResource>>();
 
         for (var resource : resources) {
-            validate(resource);
             var subscription = resource.getSpec().getSubscription();
-            var previous = subscriptionsById.putIfAbsent(subscription.getSubscriptionId(), resource);
-            if (previous != null) {
-                throw new SubscriptionCacheSnapshotException("Duplicate subscription id: " + subscription.getSubscriptionId());
-            }
-
+            subscriptionsById.put(subscription.getSubscriptionId(), resource);
             var lookupKey = new EnvironmentEventTypeKey(resource.getSpec().getEnvironment(), subscription.getType());
             subscriptionsByEnvironmentAndEventType.computeIfAbsent(lookupKey, ignored -> new ArrayList<>()).add(resource);
         }
@@ -119,18 +151,20 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
         return new IndexedSubscriptionSnapshot(
             version,
             Map.copyOf(subscriptionsById),
-            Map.copyOf(immutableSubscriptionsByEnvironmentAndEventType));
+            Map.copyOf(immutableSubscriptionsByEnvironmentAndEventType),
+            invalidEntryCount);
     }
 
-    /** Validates that a subscription resource contains the required lookup fields. */
-    private static void validate(SubscriptionResource resource) {
-        if (resource == null || resource.getSpec() == null || resource.getSpec().getSubscription() == null) {
-            throw new SubscriptionCacheSnapshotException("Invalid subscription document without subscription data");
+    /** Returns why a subscription resource lacks the required lookup fields, or {@code null} if it is valid. */
+    private static String validationError(SubscriptionResource resource) {
+        if (resource.getSpec() == null || resource.getSpec().getSubscription() == null) {
+            return "Invalid subscription document without subscription data";
         }
         var subscription = resource.getSpec().getSubscription();
         if (subscription.getSubscriptionId() == null || resource.getSpec().getEnvironment() == null || subscription.getType() == null) {
-            throw new SubscriptionCacheSnapshotException("Invalid subscription document without id, environment or event type");
+            return "Invalid subscription document without id, environment or event type";
         }
+        return null;
     }
 
     private record EnvironmentEventTypeKey(String environment, String eventType) {

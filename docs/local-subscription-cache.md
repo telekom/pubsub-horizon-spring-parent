@@ -360,7 +360,8 @@ Behavior when the contract is violated:
 
 | Violation | Running pods | New pods | Signals |
 |---|---|---|---|
-| Invalid or duplicate entry, count mismatch, deleted entries | When ACTIVATED references the snapshot: keep the previous snapshot and become `STALE`; local reads during grace, then fallback (`none`: stale local reads). Retried on every head event and `reconcile-interval`. A failed PREPARED preload is only logged; status and counters are unchanged. | Stay `UNINITIALIZED`; startup fails after `initial-snapshot-timeout` if the local cache is required | `failures_total{reason="activation"}`, `snapshot_behind`, log `Could not activate subscription snapshot`; for PREPARED only log `Could not preload PREPARED subscription snapshot` |
+| Invalid or duplicate entries, at most `max-invalid-snapshot-entries` | The snapshot is activated without these entries; their subscriptions are missing locally (Comet: not found, Multiplexer: no recipient, Pulsar: 403). All entries sharing a duplicate ID are skipped. Pods stay `FRESH`. | Same | `snapshot_invalid_entries` > 0, WARN `Skipped N invalid entries of subscription snapshot` with the first 20 IDs |
+| More invalid or duplicate entries than allowed, count mismatch, deleted entries | When ACTIVATED references the snapshot: keep the previous snapshot and become `STALE`; local reads during grace, then fallback (`none`: stale local reads). Retried on every head event and `reconcile-interval`. A failed PREPARED preload is only logged; status and counters are unchanged. | Stay `UNINITIALIZED`; startup fails after `initial-snapshot-timeout` if the local cache is required | `failures_total{reason="activation"}`, `snapshot_behind`, log `Could not activate subscription snapshot`; for PREPARED only log `Could not preload PREPARED subscription snapshot` |
 | Invalid ACTIVATED head (e.g. blank `snapshotId`, missing or negative `documentCount`) | Same as a missing ACTIVATED head: `STALE`, grace, then fallback | Startup fails if the local cache is required | `failures_total{reason="zookeeper_head_read"}`, log `Could not read ACTIVATED subscription head` |
 
 A snapshot with `documentCount: 0` describes an empty subscription set. Pods activate it like any other snapshot; all
@@ -482,14 +483,17 @@ candidate through one atomic reference update.
 |---|---|---|---|
 | `prepare` | Valid head and complete entries | Stored as `preparedSnapshot` | Unchanged |
 | `prepare` | Head matches the active or prepared snapshot (same `snapshotId`, even if `documentCount` or `created` differ) | Skipped; no reload | Unchanged |
-| `prepare` | Invalid head or entry, duplicate ID, count mismatch, load timeout | Fails; existing cache state is unchanged | Unchanged |
+| `prepare` | Up to `max-invalid-snapshot-entries` invalid entries or entries with a duplicate ID | Stored without these entries | Unchanged |
+| `prepare` | Invalid head, more invalid entries than allowed, count mismatch, load timeout | Fails; existing cache state is unchanged | Unchanged |
 | `activate` | Prepared snapshot matches the head | Becomes active atomically, also if it is empty | New snapshot |
 | `activate` | Head matches the already active snapshot | Idempotent; freshness re-evaluated | Unchanged |
 | `activate` | No prepared snapshot, or prepared snapshot does not match | `IllegalStateException` | Unchanged |
 
-Entry validation rejects missing `resource`, `spec` or `spec.subscription`, a missing subscription ID, environment or
-event type, and duplicate subscription IDs. After a failed activation the reconciler discards the prepared candidate
-only if it belongs to the failed version; a preload of a different version is kept.
+Entry validation flags unreadable entries, missing `resource`, `spec` or `spec.subscription`, a missing subscription
+ID, environment or event type, and duplicate subscription IDs (all entries with that ID). Up to
+`max-invalid-snapshot-entries` such entries are skipped; one more rejects the snapshot. The `documentCount` check counts
+all stored entries, so skipping never hides an incomplete snapshot. After a failed activation the reconciler discards
+the prepared candidate only if it belongs to the failed version; a preload of a different version is kept.
 
 ### Startup barrier
 
@@ -644,6 +648,7 @@ with the prefix `<SERVICE>_CACHE_LOCAL_SUBSCRIPTION_CACHE_` (`STARLIGHT`, `COMET
 | `reconcile-interval` | `60s` | all | Periodic ACTIVATED re-check while connected. `0s` disables it. |
 | `head-check-jitter` | `10s` | all | Maximum random offset added to every periodic check. |
 | `snapshot-sync-jitter` | `10s` | all | Random delay before PREPARED preloads and reconnect rereads. `0s` disables it. |
+| `max-invalid-snapshot-entries` | `10` | all | Invalid or duplicate snapshot entries that are skipped before the whole snapshot is rejected. `0` rejects a snapshot on the first invalid entry. |
 | `zoo-keeper.connect-string` | none | all | ZooKeeper connect string; required. |
 | `zoo-keeper.prepared-path` | none | all | Absolute ZNode path of the PREPARED head. |
 | `zoo-keeper.activated-path` | none | all | Absolute ZNode path of the ACTIVATED head; must differ from `prepared-path`. |
@@ -691,6 +696,7 @@ calls, so probes on the aggregate `/actuator/health` never wait for the fallback
 | `cacheStatus` | `UNINITIALIZED`, `FRESH` or `STALE` |
 | `localSnapshotId` | Active snapshot, `none` before the first activation |
 | `subscriptionCount` | Subscriptions in the active snapshot |
+| `invalidEntryCount` | Invalid entries skipped while loading the active snapshot (see `max-invalid-snapshot-entries`) |
 | `activatedAt` | Last successful activation, or `none` |
 | `expectedSnapshotId` | Snapshot of the current ACTIVATED head; `none` while no head is confirmed |
 | `pendingSnapshotId` | Prepared but not yet active snapshot, or `none` |
@@ -712,6 +718,7 @@ calls, so probes on the aggregate `/actuator/health` never wait for the fallback
 | `horizon_local_subscription_cache_failures_total{reason}` | Counter | `activation`: failed activations including failed loads; `zookeeper_head_read`: ACTIVATED missing, invalid or unreadable. Counts attempts, not incidents. |
 | `horizon_local_subscription_cache_snapshot_load_seconds` | Timer | Count and total duration of successful snapshot loads |
 | `horizon_local_subscription_cache_snapshot_load_last_seconds` | Gauge | Duration of the last successful load |
+| `horizon_local_subscription_cache_snapshot_invalid_entries` | Gauge | Invalid entries skipped while loading the active snapshot; their subscriptions are missing locally. Alert on values above `0`. |
 
 ### Loggers
 

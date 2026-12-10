@@ -308,7 +308,7 @@ class ZooKeeperSubscriptionHeadReconcilerTest {
             return result;
         });
         var realCache = new LocalSubscriptionCache(
-            new MongoSubscriptionSnapshotLoader(template, "snapshots", Duration.ofSeconds(60)), Duration.ofSeconds(300));
+            new MongoSubscriptionSnapshotLoader(template, "snapshots", Duration.ofSeconds(60), 0), Duration.ofSeconds(300));
         var target = new ZooKeeperSubscriptionHeadReconciler(reader, realCache);
         var gate = ZooKeeperSubscriptionHeadReconciler.CacheCommitGate.OPEN;
         when(reader.readActivatedHead()).thenReturn(Optional.of(head("active")));

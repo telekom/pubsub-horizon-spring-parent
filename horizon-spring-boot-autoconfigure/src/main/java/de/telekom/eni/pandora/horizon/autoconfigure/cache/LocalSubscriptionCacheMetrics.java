@@ -75,6 +75,10 @@ public class LocalSubscriptionCacheMetrics implements MeterBinder {
             .description("Duration of the last successful snapshot load, 0 if none")
             .strongReference(true)
             .register(registry);
+        Gauge.builder(PREFIX + ".snapshot.invalid.entries", cache, LocalSubscriptionCache::getActiveSnapshotInvalidEntryCount)
+            .description("Invalid entries skipped while loading the active snapshot; their subscriptions are missing locally")
+            .strongReference(true)
+            .register(registry);
     }
 
     /** Creates a gauge backed by a value from the cache diagnostics. */

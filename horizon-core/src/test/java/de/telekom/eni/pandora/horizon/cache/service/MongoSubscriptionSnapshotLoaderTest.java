@@ -54,8 +54,9 @@ class MongoSubscriptionSnapshotLoaderTest {
     private final MongoCollection<Document> collection = mock(MongoCollection.class);
     @SuppressWarnings("unchecked")
     private final FindIterable<Document> findIterable = mock(FindIterable.class);
+    // Strict loader: existing tests check that the first invalid entry rejects the snapshot.
     private final MongoSubscriptionSnapshotLoader loader = new MongoSubscriptionSnapshotLoader(
-            mongoTemplate, SNAPSHOT_COLLECTION, LOAD_TIMEOUT);
+            mongoTemplate, SNAPSHOT_COLLECTION, LOAD_TIMEOUT, 0);
 
     @Test
     void shouldLoadEntriesBySnapshotIdWithServerSideTimeout() {
@@ -96,9 +97,11 @@ class MongoSubscriptionSnapshotLoaderTest {
     @Test
     void shouldRejectNonPositiveLoadTimeout() {
         assertThrows(IllegalArgumentException.class, () -> new MongoSubscriptionSnapshotLoader(
-                mongoTemplate, SNAPSHOT_COLLECTION, Duration.ZERO));
+                mongoTemplate, SNAPSHOT_COLLECTION, Duration.ZERO, 0));
         assertThrows(IllegalArgumentException.class, () -> new MongoSubscriptionSnapshotLoader(
-                mongoTemplate, SNAPSHOT_COLLECTION, null));
+                mongoTemplate, SNAPSHOT_COLLECTION, null, 0));
+        assertThrows(IllegalArgumentException.class, () -> new MongoSubscriptionSnapshotLoader(
+                mongoTemplate, SNAPSHOT_COLLECTION, LOAD_TIMEOUT, -1));
     }
 
     @Test
@@ -189,6 +192,75 @@ class MongoSubscriptionSnapshotLoaderTest {
         assertInstanceOf(InvalidOperator.class, filter);
         assertFalse(filter.evaluate("{\"a\":\"x\"}").isMatch());
         assertTrue(snapshot.getById("healthy").isPresent());
+    }
+
+    @Test
+    void shouldSkipInvalidEntriesWithinLimit() {
+        var unmappable = snapshotEntry("snapshot-1", "unmappable");
+        unmappable.put("resource", "not-a-document");
+        var incomplete = snapshotEntry("snapshot-1", "incomplete");
+        subscriptionOf(incomplete).remove("type");
+        returnEntries(unmappable, incomplete, snapshotEntry("snapshot-1", "healthy"));
+
+        var snapshot = tolerantLoader(2).load(snapshotHead("snapshot-1", 3L));
+
+        assertEquals(2, snapshot.invalidEntryCount());
+        assertTrue(snapshot.getById("healthy").isPresent());
+        assertTrue(snapshot.getById("unmappable").isEmpty());
+        assertTrue(snapshot.getById("incomplete").isEmpty());
+    }
+
+    @Test
+    void shouldRejectDuplicateSubscriptionIdWhenNoInvalidEntriesAreAllowed() {
+        returnEntries(snapshotEntry("snapshot-1", "duplicate"), snapshotEntry("snapshot-1", "duplicate"));
+
+        var exception = assertThrows(SubscriptionCacheSnapshotException.class,
+                () -> loader.load(snapshotHead("snapshot-1", 2L)));
+
+        assertEquals("Duplicate subscription id: duplicate", exception.getMessage());
+    }
+
+    @Test
+    void shouldSkipAllEntriesOfDuplicateSubscriptionId() {
+        returnEntries(snapshotEntry("snapshot-1", "duplicate"), snapshotEntry("snapshot-1", "duplicate"),
+                snapshotEntry("snapshot-1", "healthy"));
+
+        var snapshot = tolerantLoader(10).load(snapshotHead("snapshot-1", 3L));
+
+        assertEquals(2, snapshot.invalidEntryCount());
+        assertTrue(snapshot.getById("duplicate").isEmpty());
+        assertEquals(1, snapshot.findByEnvironmentAndEventType("production", "event-type").size());
+    }
+
+    @Test
+    void shouldRejectSnapshotWithMoreInvalidEntriesThanAllowed() {
+        var first = snapshotEntry("snapshot-1", "first");
+        first.put("resource", "not-a-document");
+        var second = snapshotEntry("snapshot-1", "second");
+        subscriptionOf(second).remove("type");
+        returnEntries(first, second, snapshotEntry("snapshot-1", "healthy"));
+
+        var exception = assertThrows(SubscriptionCacheSnapshotException.class,
+                () -> tolerantLoader(1).load(snapshotHead("snapshot-1", 3L)));
+
+        assertEquals("More than 1 invalid subscription snapshot entries, last: "
+                + "Invalid subscription document without id, environment or event type", exception.getMessage());
+    }
+
+    @Test
+    void shouldStillRejectDocumentCountMismatchWhenSkippingInvalidEntries() {
+        returnEntries(snapshotEntry("snapshot-1", "subscription-1"));
+
+        assertThrows(SubscriptionCacheSnapshotException.class,
+                () -> tolerantLoader(10).load(snapshotHead("snapshot-1", 2L)));
+    }
+
+    private MongoSubscriptionSnapshotLoader tolerantLoader(int maxInvalidEntries) {
+        return new MongoSubscriptionSnapshotLoader(mongoTemplate, SNAPSHOT_COLLECTION, LOAD_TIMEOUT, maxInvalidEntries);
+    }
+
+    private static Document subscriptionOf(Document entry) {
+        return entry.get("resource", Document.class).get("spec", Document.class).get("subscription", Document.class);
     }
 
     private void returnEntries(Document... entries) {

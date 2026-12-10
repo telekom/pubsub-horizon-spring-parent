@@ -67,6 +67,7 @@ class LocalSubscriptionCacheMetricsTest {
         when(cache.getSnapshotLoadCount()).thenReturn(4L);
         when(cache.getSnapshotLoadTotalNanos()).thenReturn(8_000_000_000L);
         when(cache.getLastSnapshotLoadNanos()).thenReturn(1_500_000_000L);
+        when(cache.getActiveSnapshotInvalidEntryCount()).thenReturn(2);
         new LocalSubscriptionCacheMetrics(cache, Clock.fixed(NOW, ZoneOffset.UTC)).bindTo(registry);
 
         assertEquals(3, registry.get(LocalSubscriptionCacheMetrics.FAILURES).tag("reason", "activation")
@@ -75,6 +76,7 @@ class LocalSubscriptionCacheMetricsTest {
         assertEquals(4, loadTimer.count());
         assertEquals(8, loadTimer.totalTime(java.util.concurrent.TimeUnit.SECONDS));
         assertEquals(1.5, gauge("snapshot.load.last.seconds"));
+        assertEquals(2, gauge("snapshot.invalid.entries"));
     }
 
     private double gauge(String name) {
