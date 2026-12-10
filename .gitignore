@@ -6,6 +6,3 @@
 .idea
 build/
 bin/
-docs/internal/
-.github/skills/
-.settings/
