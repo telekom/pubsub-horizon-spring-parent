@@ -10,6 +10,7 @@ import com.mongodb.client.MongoCollection;
 import com.mongodb.client.model.Filters;
 import de.telekom.eni.pandora.horizon.cache.util.SubscriptionResourceJsonMapper;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
+import de.telekom.eni.pandora.horizon.filter.InvalidOperator;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.Subscription;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResourceSpec;
@@ -29,6 +30,8 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -169,6 +172,23 @@ class MongoSubscriptionSnapshotLoaderTest {
                 () -> loader.load(snapshotHead("snapshot-1", 1L)));
 
         assertEquals("Invalid subscription snapshot entry entry-1", exception.getMessage());
+    }
+
+    @Test
+    void shouldLoadSnapshotWithInvalidFilterAndIsolateAffectedSubscription() {
+        var faulty = snapshotEntry("snapshot-1", "faulty");
+        faulty.get("resource", Document.class).get("spec", Document.class).get("subscription", Document.class)
+                .append("trigger", new Document("advancedSelectionFilter",
+                        new Document("foo", new Document("field", "$.a").append("value", "x"))));
+        returnEntries(faulty, snapshotEntry("snapshot-1", "healthy"));
+
+        var snapshot = loader.load(snapshotHead("snapshot-1", 2L));
+
+        var filter = snapshot.getById("faulty").orElseThrow()
+                .getSpec().getSubscription().getTrigger().getAdvancedSelectionFilter();
+        assertInstanceOf(InvalidOperator.class, filter);
+        assertFalse(filter.evaluate("{\"a\":\"x\"}").isMatch());
+        assertTrue(snapshot.getById("healthy").isPresent());
     }
 
     private void returnEntries(Document... entries) {

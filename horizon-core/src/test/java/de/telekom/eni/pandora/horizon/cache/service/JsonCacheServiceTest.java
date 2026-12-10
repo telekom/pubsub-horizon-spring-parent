@@ -23,7 +23,6 @@ import de.telekom.eni.pandora.horizon.model.dummy.CacheDummy;
 import de.telekom.eni.pandora.horizon.mongo.config.MongoProperties;
 import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionMongoDocument;
 import org.bson.Document;
-import de.telekom.eni.pandora.horizon.mongo.repository.SubscriptionsMongoRepo;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
