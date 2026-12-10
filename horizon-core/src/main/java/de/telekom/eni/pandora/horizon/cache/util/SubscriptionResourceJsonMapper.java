@@ -6,11 +6,8 @@ package de.telekom.eni.pandora.horizon.cache.util;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.module.SimpleModule;
+import de.telekom.eni.pandora.horizon.filter.FailSafeOperatorModule;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
-import de.telekom.jsonfilter.operator.Operator;
-import de.telekom.jsonfilter.serde.OperatorDeserializer;
-import de.telekom.jsonfilter.serde.OperatorSerializer;
 import org.bson.Document;
 import org.bson.json.JsonMode;
 import org.bson.json.JsonWriterSettings;
@@ -51,14 +48,11 @@ public final class SubscriptionResourceJsonMapper {
     /**
      * Creates the Jackson configuration used for subscription resources in Hazelcast.
      *
-     * @return a new object mapper with the JSON filter operator (de)serializers
+     * @return a new object mapper with the fail-safe JSON filter operator (de)serializers
      */
     public static ObjectMapper createObjectMapper() {
-        var module = new SimpleModule();
-        module.addSerializer(Operator.class, new OperatorSerializer());
-        module.addDeserializer(Operator.class, new OperatorDeserializer());
         var mapper = new ObjectMapper();
-        mapper.registerModule(module);
+        mapper.registerModule(new FailSafeOperatorModule());
         return mapper;
     }
 

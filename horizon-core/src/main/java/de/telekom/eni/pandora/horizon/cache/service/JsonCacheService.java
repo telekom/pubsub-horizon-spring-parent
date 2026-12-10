@@ -22,7 +22,9 @@ import lombok.extern.slf4j.Slf4j;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 public class JsonCacheService<T> {
@@ -45,6 +47,11 @@ public class JsonCacheService<T> {
     private final String cacheMapName;
 
     private boolean listenerAdded = false;
+
+    private static final long SKIPPED_ENTRY_LOG_INTERVAL_MILLIS = 60_000;
+    private static final int MAX_TRACKED_SKIPPED_ENTRIES = 100;
+
+    private final Map<String, Long> skippedEntryLogTimes = new ConcurrentHashMap<>();
 
     public JsonCacheService(Class<T> mapClass, IMap<String, HazelcastJsonValue> map, ObjectMapper mapper, HazelcastInstance hazelcastInstance, String cacheMapName) {
         this.mapClass = mapClass;
@@ -79,11 +86,11 @@ public class JsonCacheService<T> {
 
     public List<T> getQuery(Query query) throws JsonCacheException {
         IMap<String, HazelcastJsonValue> map = getCacheMap();
-        Collection<HazelcastJsonValue> values;
+        Collection<Map.Entry<String, HazelcastJsonValue>> entries;
 
         if (map != null) {
-            values = map.values(query.toSqlPredicate()); //list of subscription resources
-            List<T> result = mapAll(values);
+            entries = map.entrySet(query.toSqlPredicate()); //subscription resources with their keys
+            List<T> result = mapAll(entries);
             log.debug("Hazelcast getQuery result: {}", result);
             return result;
         }
@@ -96,11 +103,11 @@ public class JsonCacheService<T> {
 
     public List<T> getAll() throws JsonCacheException {
         IMap<String, HazelcastJsonValue> map = getCacheMap();
-        Collection<HazelcastJsonValue> values;
+        Collection<Map.Entry<String, HazelcastJsonValue>> entries;
 
         if (map != null) {
-            values = map.values();
-            return mapAll(values);
+            entries = map.entrySet();
+            return mapAll(entries);
         }
         else if (jsonCacheFallback != null) {
             return jsonCacheFallback.getAll();
@@ -138,21 +145,43 @@ public class JsonCacheService<T> {
                 || jsonCacheFallback != null && jsonCacheFallback.isReady();
     }
 
-    private List<T> mapAll(Collection<HazelcastJsonValue> values) throws JsonCacheException {
+    private List<T> mapAll(Collection<Map.Entry<String, HazelcastJsonValue>> entries) {
         var mappedValues = new ArrayList<T>();
 
-        for (var value : values) {
+        for (var entry : entries) {
             try {
-                var mappedValue = mapper.readValue(value.getValue(), mapClass);
+                var mappedValue = mapper.readValue(entry.getValue().getValue(), mapClass);
                 mappedValues.add(mappedValue);
             } catch (JsonProcessingException e) {
-                var msg = String.format("Could not map json %s from hazelcast map %s to %s", value.getValue(), map.getName(), mapClass.getName());
-                throw new JsonCacheException(msg, e);
+                // One unreadable entry must not hide all other entries of the query. The query runs for every event,
+                // so the entry is logged by key only (the JSON holds customer data such as callback URLs), and a
+                // permanently broken entry at most once a minute.
+                if (shouldLogSkippedEntry(entry.getKey())) {
+                    log.error("Skipping unreadable entry {} of hazelcast map {} (not a {}): {}", entry.getKey(), map.getName(), mapClass.getSimpleName(), abbreviate(e.getOriginalMessage()));
+                } else {
+                    log.debug("Skipping unreadable entry {} of hazelcast map {}", entry.getKey(), map.getName());
+                }
             }
         }
         return mappedValues;
     }
 
+    private boolean shouldLogSkippedEntry(String key) {
+        long now = System.currentTimeMillis();
+        if (skippedEntryLogTimes.size() >= MAX_TRACKED_SKIPPED_ENTRIES) {
+            skippedEntryLogTimes.clear();
+        }
+        var last = skippedEntryLogTimes.get(key);
+        if (last != null && now - last < SKIPPED_ENTRY_LOG_INTERVAL_MILLIS) {
+            return false;
+        }
+        skippedEntryLogTimes.put(key, now);
+        return true;
+    }
+
+    private static String abbreviate(String text) {
+        return text == null || text.length() <= 200 ? text : text.substring(0, 200) + "...";
+    }
 
     private IMap<String, HazelcastJsonValue> getCacheMap() {
             try {
