@@ -641,7 +641,7 @@ with the prefix `<SERVICE>_CACHE_LOCAL_SUBSCRIPTION_CACHE_` (`STARLIGHT`, `COMET
 | `enabled` | `false` | all | Enables the local cache. When `false`, no local-cache or ZooKeeper bean is created. |
 | `fallback-mode` | `hazelcast-with-mongo-fallback` | all | Read source when the local cache cannot serve reads. `none` never reads Hazelcast. |
 | `snapshot-collection` | `subscriptions.subscriber.horizon.telekom.de.v1-snapshots` | all | MongoDB collection with snapshot entries. |
-| `mongo-load-timeout` | `60s` | all | Server-side limit (`maxTimeMS`) for a snapshot load query. Does not cover connections that never answer; bound those with `socketTimeoutMS` in the MongoDB URL. Not mapped in the service YAMLs; override via `HORIZON_CACHE_LOCALSUBSCRIPTIONCACHE_MONGOLOADTIMEOUT`. |
+| `mongo-load-timeout` | `60s` | all | Server-side limit (`maxTimeMS`) for a snapshot load query. Does not cover connections that never answer; bound those with `socketTimeoutMS` in the MongoDB URL. |
 | `stale-local-cache-read-grace-period` | `300s` | `hazelcast-with-mongo-fallback` | How long a `STALE` snapshot may serve reads. `0s` switches immediately. |
 | `require-local-cache-at-startup` | `true` | `hazelcast-with-mongo-fallback` | Startup waits for the first `FRESH` snapshot. `none` always waits. With `false`, startup does not check Hazelcast either. |
 | `initial-snapshot-timeout` | `15s` | when startup waits | Maximum wait for the first `FRESH` snapshot; expiry fails startup. `0s` waits indefinitely. |
