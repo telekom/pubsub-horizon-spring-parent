@@ -6,7 +6,7 @@ package de.telekom.eni.pandora.horizon.autoconfigure.cache;
 
 import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
 import de.telekom.eni.pandora.horizon.cache.service.SubscriptionSnapshotHeads;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
+import de.telekom.eni.pandora.horizon.cache.service.SubscriptionSnapshotHead;
 import lombok.extern.slf4j.Slf4j;
 
 import java.util.Optional;

@@ -14,7 +14,7 @@ import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
 import de.telekom.eni.pandora.horizon.cache.service.MongoSubscriptionSnapshotLoader;
 import de.telekom.eni.pandora.horizon.cache.service.SubscriptionSnapshotHeads;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
+import de.telekom.eni.pandora.horizon.cache.service.SubscriptionSnapshotHead;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.junit.jupiter.api.Test;

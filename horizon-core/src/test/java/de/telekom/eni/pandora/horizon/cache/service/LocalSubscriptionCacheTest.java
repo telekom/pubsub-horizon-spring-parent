@@ -10,7 +10,6 @@ import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResourceSp
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
 import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionMongoDocument;
 import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotEntry;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;

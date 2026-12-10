@@ -2,9 +2,8 @@
 //
 // SPDX-License-Identifier: Apache-2.0
 
-package de.telekom.eni.pandora.horizon.autoconfigure.cache;
+package de.telekom.eni.pandora.horizon.cache.service;
 
-import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.FunctionTimer;
 import io.micrometer.core.instrument.Gauge;
@@ -21,10 +20,10 @@ import java.util.function.ToDoubleFunction;
  */
 public class LocalSubscriptionCacheMetrics implements MeterBinder {
 
-    static final String PREFIX = "horizon.local.subscription.cache";
-    static final String FALLBACK_READS = PREFIX + ".fallback.reads";
-    static final String FAILURES = PREFIX + ".failures";
-    static final String FAILURES_DESCRIPTION =
+    public static final String PREFIX = "horizon.local.subscription.cache";
+    public static final String FALLBACK_READS = PREFIX + ".fallback.reads";
+    public static final String FAILURES = PREFIX + ".failures";
+    public static final String FAILURES_DESCRIPTION =
         "Failed snapshot activations (including failed snapshot loads) and unusable ZooKeeper activated heads";
 
     private final LocalSubscriptionCache cache;

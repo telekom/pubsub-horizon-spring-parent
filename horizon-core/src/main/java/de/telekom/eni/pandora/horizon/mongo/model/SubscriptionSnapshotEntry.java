@@ -8,19 +8,15 @@ import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
-import org.bson.types.ObjectId;
-import org.springframework.data.annotation.Id;
-import org.springframework.data.mongodb.core.mapping.Document;
 
-/** One subscription resource stored as an entry in a versioned MongoDB snapshot. */
+/**
+ * One subscription resource stored as an entry in a versioned MongoDB snapshot. The snapshot loader reads the raw
+ * documents from the configured snapshot collection and maps them by hand; this is not a Spring Data entity.
+ */
 @Getter
 @Setter
 @NoArgsConstructor
-@Document
 public class SubscriptionSnapshotEntry {
-
-    @Id
-    private ObjectId id;
 
     private String snapshotId;
 

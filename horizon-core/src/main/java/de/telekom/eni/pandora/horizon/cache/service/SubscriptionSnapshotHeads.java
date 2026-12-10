@@ -5,7 +5,6 @@
 package de.telekom.eni.pandora.horizon.cache.service;
 
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
 
 /** Validation and identity rules shared by all subscription snapshot heads. */
 public final class SubscriptionSnapshotHeads {

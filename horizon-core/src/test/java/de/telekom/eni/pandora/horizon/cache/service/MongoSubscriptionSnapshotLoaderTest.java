@@ -14,7 +14,6 @@ import de.telekom.eni.pandora.horizon.filter.InvalidOperator;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.Subscription;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResourceSpec;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
 import org.bson.Document;
 import org.bson.conversions.Bson;
 import org.junit.jupiter.api.Test;

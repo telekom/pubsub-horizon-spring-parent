@@ -7,7 +7,6 @@ package de.telekom.eni.pandora.horizon.cache.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
 
 import java.io.IOException;
 import java.time.OffsetDateTime;

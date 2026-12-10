@@ -812,10 +812,11 @@ The guarantees rely on these mechanisms; each has a deliberate boundary.
 | `HazelcastCacheReader` | core | Adapter from `SubscriptionCacheReader` to `JsonCacheService` |
 | `JsonCacheService`, `SubscriptionCacheMongoFallback` | core | Shared Hazelcast cache and its MongoDB fallback |
 | `CacheProperties` | core | Configuration properties |
+| `LocalSubscriptionCacheMetrics` | core | Micrometer meters for the local cache |
 | `HorizonAutoConfiguration` | autoconfigure | Imports the cache auto-configurations and binds `CacheProperties` |
 | `LocalSubscriptionCacheAutoConfiguration` | autoconfigure | Curator client, watcher, cache, startup barrier, health, metrics |
 | `JsonCacheAutoconfiguration` | autoconfigure | `JsonCacheService` and `subscriptionCacheReader` selection |
 | `ZooKeeperSubscriptionHeadWatcher` | autoconfigure | Watches, scheduling, connection handling, commit gate |
 | `ZooKeeperSubscriptionHeadReconciler` | autoconfigure | Head decision, prepare/activate |
 | `ZooKeeperSubscriptionSnapshotHeadReader` | autoconfigure | Bounded ZooKeeper head reads |
-| `LocalSubscriptionCacheHealthIndicator`, `LocalSubscriptionCacheMetrics` | autoconfigure | Observability |
+| `LocalSubscriptionCacheHealthIndicator` | autoconfigure | Health details (requires Spring Boot Actuator) |

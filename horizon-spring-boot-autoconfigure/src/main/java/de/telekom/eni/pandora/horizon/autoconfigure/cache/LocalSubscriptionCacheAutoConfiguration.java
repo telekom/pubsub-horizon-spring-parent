@@ -9,6 +9,7 @@ import de.telekom.eni.pandora.horizon.cache.config.LocalSubscriptionCachePropert
 import lombok.extern.slf4j.Slf4j;
 import de.telekom.eni.pandora.horizon.cache.config.CacheProperties;
 import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
+import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCacheMetrics;
 import de.telekom.eni.pandora.horizon.cache.service.MongoSubscriptionSnapshotLoader;
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.Gauge;

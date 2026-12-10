@@ -7,7 +7,7 @@ package de.telekom.eni.pandora.horizon.autoconfigure.cache;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import de.telekom.eni.pandora.horizon.cache.service.ZooKeeperSubscriptionSnapshotHeadParser;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
+import de.telekom.eni.pandora.horizon.cache.service.SubscriptionSnapshotHead;
 import org.apache.curator.framework.CuratorFramework;
 import org.apache.curator.framework.api.CuratorEvent;
 import org.apache.zookeeper.KeeperException;

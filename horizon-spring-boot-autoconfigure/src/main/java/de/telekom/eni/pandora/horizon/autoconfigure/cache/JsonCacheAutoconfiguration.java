@@ -16,6 +16,7 @@ import de.telekom.eni.pandora.horizon.cache.config.CacheProperties;
 import de.telekom.eni.pandora.horizon.cache.service.JsonCacheService;
 import de.telekom.eni.pandora.horizon.cache.service.FallbackSubscriptionCacheReader;
 import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCache;
+import de.telekom.eni.pandora.horizon.cache.service.LocalSubscriptionCacheMetrics;
 import de.telekom.eni.pandora.horizon.cache.service.HazelcastCacheReader;
 import de.telekom.eni.pandora.horizon.cache.service.SubscriptionCacheReader;
 import de.telekom.eni.pandora.horizon.cache.util.SubscriptionResourceJsonMapper;

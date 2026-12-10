@@ -7,7 +7,6 @@ package de.telekom.eni.pandora.horizon.cache.service;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheSnapshotException;
 import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotEntry;
-import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionSnapshotHead;
 
 import java.time.Instant;
 import java.util.ArrayList;
