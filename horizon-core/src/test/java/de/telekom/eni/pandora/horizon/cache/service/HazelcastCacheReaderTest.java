@@ -15,10 +15,8 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -26,17 +24,6 @@ import static org.mockito.Mockito.when;
 
 @SuppressWarnings("unchecked")
 class HazelcastCacheReaderTest {
-
-    @Test
-    void shouldDelegateReadinessToSharedCache() {
-        var subscriptionCache = mock(JsonCacheService.class);
-        when(subscriptionCache.isReady()).thenReturn(true);
-        var reader = new HazelcastCacheReader(subscriptionCache);
-
-        assertTrue(reader.isReady());
-
-        verify(subscriptionCache).isReady();
-    }
 
     @Test
     void shouldDelegateIdLookupToSharedCache() throws JsonCacheException, SubscriptionCacheReadException {
@@ -120,14 +107,5 @@ class HazelcastCacheReaderTest {
 
         assertThrows(SubscriptionCacheReadException.class,
                 () -> reader.findByEnvironmentAndEventType("production", "event-type"));
-    }
-
-    @Test
-    void shouldReportNotReadyWhenReadinessCheckFails() {
-        var subscriptionCache = mock(JsonCacheService.class);
-        when(subscriptionCache.isReady()).thenThrow(new IllegalStateException("cache unavailable"));
-        var reader = new HazelcastCacheReader(subscriptionCache);
-
-        assertFalse(reader.isReady());
     }
 }

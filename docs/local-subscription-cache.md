@@ -135,7 +135,6 @@ classDiagram
         <<interface>>
         +getById(subscriptionId)
         +findByEnvironmentAndEventType(environment, eventType)
-        +isReady()
     }
     class LocalSubscriptionCache {
         -AtomicReference~CacheState~ cacheState
@@ -145,6 +144,7 @@ classDiagram
         +setExpectedHead(head)
         +recordActivationFailure(head)
         +clearExpectedHead()
+        +isReady()
         +getStatus()
         +getFirstFreshSnapshot()
     }
@@ -576,7 +576,6 @@ If the local cache is enabled but a custom configuration removed the `LocalSubsc
 Optional<SubscriptionResource> getById(String subscriptionId) throws SubscriptionCacheReadException;
 List<SubscriptionResource> findByEnvironmentAndEventType(String environment, String eventType)
         throws SubscriptionCacheReadException;
-boolean isReady();
 ```
 
 Local reads use only the active in-memory snapshot, take no locks, see either the complete old or the complete new
@@ -585,7 +584,8 @@ API is intentionally limited; additional query shapes need an implementation for
 
 ### Fallback behavior
 
-`FallbackSubscriptionCacheReader` uses the local cache only while `LocalSubscriptionCache.isReady()` returns `true`:
+`FallbackSubscriptionCacheReader` checks `LocalSubscriptionCache.isReady()` before every read and uses the local cache
+only while it returns `true`:
 
 - `FRESH`: local reads;
 - `STALE`: local reads until `stale-local-cache-read-grace-period` (default `300s`) has elapsed since the cache became
@@ -624,7 +624,6 @@ Compared to earlier releases, only the MongoDB fallback of `JsonCacheService` be
 | Mapping | Copied six subscription fields only | Full document via the Hazelcast Jackson configuration |
 | `getQuery` | Filtered by event type only | Filters by event type and, if set, `spec.environment` |
 | Lookup by ID | `_id` | `_id` (unchanged) |
-| Readiness | Not available | `JsonCacheService.isReady()`: Hazelcast map available or MongoDB fallback reachable |
 
 ### Migration from earlier local-cache versions
 
@@ -762,7 +761,7 @@ on the root level.
 | `ZooKeeper ACTIVATED subscription head ... readable again` / `Subscription snapshot activation recovered` | Recovery after failed reads or activations |
 | `Unexpected failure in {PREPARED event\|ACTIVATED event\|reconnect\|periodic} subscription head reconciliation` | Unexpected failure in a watcher task; `WARN` with stack trace for exceptions, `ERROR` for `Error`s. The task is not cancelled. |
 | `Primary subscription cache is not ready yet` / `... is ready` / `... is not ready` / `... is ready again` | Switch between local reads and fallback; `WARN` only when the primary was ready before |
-| `Failed to determine {primary\|fallback} subscription cache readiness` / `... readiness check recovered` | Readiness check failed; first failure `WARN` with stack trace, repeats `DEBUG` |
+| `Failed to determine primary subscription cache readiness, using fallback` / `Primary subscription cache readiness check recovered` | Readiness check of the local cache failed; first failure `WARN` with stack trace, repeats `DEBUG` |
 | `Primary subscription cache ... failed, using fallback until the primary recovers` | Local reads failed; fallback active |
 | `Primary subscription cache recovered` | Local reads served again |
 

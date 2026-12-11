@@ -8,7 +8,6 @@ import de.telekom.eni.pandora.horizon.cache.util.Query;
 import de.telekom.eni.pandora.horizon.exception.JsonCacheException;
 import de.telekom.eni.pandora.horizon.exception.SubscriptionCacheReadException;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
-import lombok.extern.slf4j.Slf4j;
 
 import java.util.List;
 import java.util.Optional;
@@ -19,7 +18,6 @@ import java.util.Optional;
  * <p>It translates the domain lookup by environment and event type into the
  * underlying cache query.</p>
  */
-@Slf4j
 public class HazelcastCacheReader implements SubscriptionCacheReader {
 
     private final JsonCacheService<SubscriptionResource> subscriptionCache;
@@ -89,21 +87,6 @@ public class HazelcastCacheReader implements SubscriptionCacheReader {
                 "Failed to read subscriptions for environment: " + environment
                     + " and event type: " + eventType,
                 exception);
-        }
-    }
-
-    /**
-     * Delegates readiness to the shared cache service.
-     *
-     * @return {@code true} when the shared cache is available
-     */
-    @Override
-    public boolean isReady() {
-        try {
-            return subscriptionCache.isReady();
-        } catch (RuntimeException exception) {
-            log.warn("Failed to determine subscription cache readiness", exception);
-            return false;
         }
     }
 }

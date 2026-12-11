@@ -22,7 +22,6 @@ import org.bson.conversions.Bson;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.mongodb.core.CollectionCallback;
 import org.springframework.data.mongodb.core.MongoTemplate;
 
@@ -51,23 +50,6 @@ class SubscriptionCacheMongoFallbackTest {
         mongoTemplate = mock(MongoTemplate.class);
         subscriptionCacheMongoFallback = new SubscriptionCacheMongoFallback(mongoTemplate, mongoProperties,
                 new SubscriptionResourceJsonMapper());
-    }
-
-    @Test
-    void shouldBeReadyWhenMongoDbIsReachable() {
-        assertTrue(subscriptionCacheMongoFallback.isReady());
-
-        var captor = ArgumentCaptor.forClass(org.springframework.data.mongodb.core.query.Query.class);
-        verify(mongoTemplate).exists(captor.capture(), eq(SubscriptionCacheMongoFallback.COLLECTION_NAME));
-        assertEquals("__horizon_cache_readiness__", captor.getValue().getQueryObject().get("_id"));
-    }
-
-    @Test
-    void shouldNotBeReadyWhenMongoDbIsNotReachable() {
-        when(mongoTemplate.exists(anyMongoQuery(), anyString()))
-                .thenThrow(new DataAccessResourceFailureException("MongoDB unavailable"));
-
-        assertFalse(subscriptionCacheMongoFallback.isReady());
     }
 
     @Test

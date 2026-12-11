@@ -14,20 +14,19 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
- * Subscription reader that tries a primary source first and falls back to a secondary source
- * when the primary is unavailable or fails during a read.
+ * Subscription reader that reads from the local cache while it may serve reads and falls back to a secondary source
+ * when the local cache is not ready or a local read fails.
  */
 @Slf4j
 public class FallbackSubscriptionCacheReader implements SubscriptionCacheReader {
 
-    private final SubscriptionCacheReader primary;
+    private final LocalSubscriptionCache primary;
     private final SubscriptionCacheReader fallback;
     private final Runnable fallbackReadListener;
     private final AtomicBoolean primaryDegraded = new AtomicBoolean();
     private final AtomicReference<Readiness> primaryReadiness = new AtomicReference<>(Readiness.UNKNOWN);
     private final AtomicBoolean primaryEverReady = new AtomicBoolean();
     private final AtomicBoolean primaryReadinessCheckFailing = new AtomicBoolean();
-    private final AtomicBoolean fallbackReadinessCheckFailing = new AtomicBoolean();
 
     private enum Readiness {
         UNKNOWN,
@@ -38,21 +37,21 @@ public class FallbackSubscriptionCacheReader implements SubscriptionCacheReader 
     /**
      * Creates a primary/fallback reader chain.
      *
-     * @param primary source preferred for reads
+     * @param primary local cache preferred for reads
      * @param fallback source used when the primary is not ready or fails
      */
-    public FallbackSubscriptionCacheReader(SubscriptionCacheReader primary, SubscriptionCacheReader fallback) {
+    public FallbackSubscriptionCacheReader(LocalSubscriptionCache primary, SubscriptionCacheReader fallback) {
         this(primary, fallback, () -> { });
     }
 
     /**
      * Creates a primary/fallback reader chain that reports every read served by the fallback.
      *
-     * @param primary source preferred for reads while {@link SubscriptionCacheReader#isReady()} is {@code true}
+     * @param primary local cache preferred for reads while {@link LocalSubscriptionCache#isReady()} is {@code true}
      * @param fallback source used when the primary is not ready or fails
      * @param fallbackReadListener invoked before each read that is served by the fallback
      */
-    public FallbackSubscriptionCacheReader(SubscriptionCacheReader primary, SubscriptionCacheReader fallback,
+    public FallbackSubscriptionCacheReader(LocalSubscriptionCache primary, SubscriptionCacheReader fallback,
                                            Runnable fallbackReadListener) {
         this.primary = primary;
         this.fallback = fallback;
@@ -73,7 +72,7 @@ public class FallbackSubscriptionCacheReader implements SubscriptionCacheReader 
                 var result = primary.getById(subscriptionId);
                 primaryReadSucceeded();
                 return result;
-            } catch (RuntimeException | SubscriptionCacheReadException exception) {
+            } catch (RuntimeException exception) {
                 primaryReadFailed("getById", exception);
             }
         }
@@ -103,7 +102,7 @@ public class FallbackSubscriptionCacheReader implements SubscriptionCacheReader 
                 var result = primary.findByEnvironmentAndEventType(environment, eventType);
                 primaryReadSucceeded();
                 return result;
-            } catch (RuntimeException | SubscriptionCacheReadException exception) {
+            } catch (RuntimeException exception) {
                 primaryReadFailed("query", exception);
             }
         }
@@ -114,27 +113,6 @@ public class FallbackSubscriptionCacheReader implements SubscriptionCacheReader 
             throw exception;
         } catch (RuntimeException exception) {
             throw new SubscriptionCacheReadException("Fallback subscription cache query failed", exception);
-        }
-    }
-
-    /**
-     * Reports readiness when either source can serve requests.
-     *
-     * @return {@code true} if the primary or fallback is ready
-     */
-    @Override
-    public boolean isReady() {
-        if (isPrimaryReady()) {
-            return true;
-        }
-        try {
-            var ready = fallback.isReady();
-            readinessCheckSucceeded(fallbackReadinessCheckFailing, "Fallback");
-            return ready;
-        } catch (RuntimeException exception) {
-            readinessCheckFailed(fallbackReadinessCheckFailing,
-                "Failed to determine fallback subscription cache readiness", exception);
-            return false;
         }
     }
 

@@ -35,11 +35,4 @@ public interface SubscriptionCacheReader {
      */
     List<SubscriptionResource> findByEnvironmentAndEventType(String environment, String eventType)
             throws SubscriptionCacheReadException;
-
-    /**
-     * Indicates whether this reader can currently serve requests.
-     *
-     * @return {@code true} if the reader is ready
-     */
-    boolean isReady();
 }

@@ -28,8 +28,6 @@ import java.util.Optional;
 @Slf4j
 public class SubscriptionCacheMongoFallback implements JsonCacheFallback<SubscriptionResource> {
 
-    private static final String READINESS_CHECK_ID = "__horizon_cache_readiness__";
-
     static final String COLLECTION_NAME = SubscriptionMongoDocument.class
         .getAnnotation(org.springframework.data.mongodb.core.mapping.Document.class).collection();
 
@@ -42,17 +40,6 @@ public class SubscriptionCacheMongoFallback implements JsonCacheFallback<Subscri
         this.mongoTemplate = mongoTemplate;
         this.mongoProperties = mongoProperties;
         this.jsonMapper = jsonMapper;
-    }
-
-    @Override
-    public boolean isReady() {
-        try {
-            mongoTemplate.exists(byId(READINESS_CHECK_ID), COLLECTION_NAME);
-            return true;
-        } catch (RuntimeException exception) {
-            log.warn("MongoDB subscription cache fallback is not available: {}", exception.getMessage());
-            return false;
-        }
     }
 
     @Override
@@ -99,10 +86,5 @@ public class SubscriptionCacheMongoFallback implements JsonCacheFallback<Subscri
     /** Converts MongoDB documents into subscription resources. */
     private List<SubscriptionResource> mapDocuments(List<Document> docs) {
         return docs.stream().map(jsonMapper::fromDocument).toList();
-    }
-
-    /** Builds a MongoDB query for the subscription document with the given ID. */
-    private static org.springframework.data.mongodb.core.query.Query byId(String id) {
-        return org.springframework.data.mongodb.core.query.Query.query(Criteria.where("_id").is(id));
     }
 }

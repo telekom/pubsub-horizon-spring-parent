@@ -135,16 +135,6 @@ public class JsonCacheService<T> {
         }
     }
 
-    /**
-     * Indicates whether this cache can serve reads from Hazelcast or its fallback.
-     *
-     * @return {@code true} if the Hazelcast map is available or the fallback is ready
-     */
-    public boolean isReady() {
-        return getCacheMap() != null
-                || jsonCacheFallback != null && jsonCacheFallback.isReady();
-    }
-
     private List<T> mapAll(Collection<Map.Entry<String, HazelcastJsonValue>> entries) {
         var mappedValues = new ArrayList<T>();
 

@@ -363,34 +363,6 @@ class JsonCacheServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void shouldBeReadyWithoutCheckingMongoWhenHazelcastIsAvailable() {
-        IMap<String, HazelcastJsonValue> mockMap = mock(IMap.class);
-        when(hazelcastInstance.<String, HazelcastJsonValue>getMap(TEST_MAP_NAME)).thenReturn(mockMap);
-
-        assertTrue(jsonCacheService.isReady());
-
-        verify(mongoTemplate, never()).exists(anyMongoQuery(), anyString());
-    }
-
-    @Test
-    void shouldBeReadyWhenHazelcastIsUnavailableAndMongoIsReachable() {
-        when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
-
-        assertTrue(jsonCacheService.isReady());
-
-        verify(mongoTemplate).exists(anyMongoQuery(), anyString());
-    }
-
-    @Test
-    void shouldNotBeReadyWhenHazelcastAndMongoAreUnavailable() {
-        when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
-        when(mongoTemplate.exists(anyMongoQuery(), anyString())).thenThrow(new IllegalStateException("MongoDB unavailable"));
-
-        assertFalse(jsonCacheService.isReady());
-    }
-
-    @Test
-    @SuppressWarnings("unchecked")
     void testMapSubscriptions() throws JsonCacheException, JsonProcessingException {
 
         // Prepare test data and simulate Hazelcast

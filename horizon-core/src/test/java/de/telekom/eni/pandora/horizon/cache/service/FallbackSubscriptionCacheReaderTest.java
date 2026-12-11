@@ -19,7 +19,6 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.any;
@@ -30,7 +29,7 @@ import static org.mockito.Mockito.when;
 
 class FallbackSubscriptionCacheReaderTest {
 
-    private final SubscriptionCacheReader primary = mock(SubscriptionCacheReader.class);
+    private final LocalSubscriptionCache primary = mock(LocalSubscriptionCache.class);
     private final SubscriptionCacheReader fallback = mock(SubscriptionCacheReader.class);
     private final FallbackSubscriptionCacheReader reader = new FallbackSubscriptionCacheReader(primary, fallback);
 
@@ -94,19 +93,11 @@ class FallbackSubscriptionCacheReaderTest {
     }
 
     @Test
-    void shouldReportSharedReadinessWhenLocalSnapshotIsStale() {
-        when(primary.isReady()).thenReturn(false);
-        when(fallback.isReady()).thenReturn(false);
-
-        assertFalse(reader.isReady());
-    }
-
-    @Test
     void shouldUseFallbackWhenPrimaryQueryFails() throws SubscriptionCacheReadException {
         var expected = List.of(new SubscriptionResource());
         when(primary.isReady()).thenReturn(true);
         when(primary.findByEnvironmentAndEventType("production", "event-type"))
-                .thenThrow(new SubscriptionCacheReadException("primary unavailable", new RuntimeException()));
+                .thenThrow(new IllegalStateException("primary unavailable"));
         when(fallback.findByEnvironmentAndEventType("production", "event-type")).thenReturn(expected);
 
         assertEquals(expected, reader.findByEnvironmentAndEventType("production", "event-type"));
@@ -169,30 +160,21 @@ class FallbackSubscriptionCacheReaderTest {
     }
 
     @Test
-    void shouldReportNotReadyWhenBothReadinessChecksFail() {
-        when(primary.isReady()).thenThrow(new IllegalStateException("primary unavailable"));
-        when(fallback.isReady()).thenThrow(new IllegalStateException("fallback unavailable"));
-
-        assertFalse(reader.isReady());
-    }
-
-    @Test
-    void shouldLogEachSwitchBetweenPrimaryAndFallbackOnce() {
+    void shouldLogEachSwitchBetweenPrimaryAndFallbackOnce() throws SubscriptionCacheReadException {
         var primaryReady = new java.util.concurrent.atomic.AtomicBoolean(false);
         when(primary.isReady()).thenAnswer(ignored -> primaryReady.get());
-        when(fallback.isReady()).thenReturn(true);
         var appender = attachAppender();
         try {
-            reader.isReady();
-            reader.isReady();
+            reader.getById("subscription-id");
+            reader.getById("subscription-id");
             primaryReady.set(true);
-            reader.isReady();
-            reader.isReady();
+            reader.getById("subscription-id");
+            reader.getById("subscription-id");
             primaryReady.set(false);
-            reader.isReady();
-            reader.isReady();
+            reader.getById("subscription-id");
+            reader.getById("subscription-id");
             primaryReady.set(true);
-            reader.isReady();
+            reader.getById("subscription-id");
 
             assertThat(appender.list).extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
                 .containsExactly(
@@ -206,7 +188,7 @@ class FallbackSubscriptionCacheReaderTest {
     }
 
     @Test
-    void shouldLogRepeatedReadinessCheckFailuresOnlyOnceAtWarn() {
+    void shouldLogRepeatedReadinessCheckFailuresOnlyOnceAtWarn() throws SubscriptionCacheReadException {
         var failing = new java.util.concurrent.atomic.AtomicBoolean(true);
         when(primary.isReady()).thenAnswer(ignored -> {
             if (failing.get()) {
@@ -214,14 +196,13 @@ class FallbackSubscriptionCacheReaderTest {
             }
             return true;
         });
-        when(fallback.isReady()).thenReturn(true);
         var appender = attachAppender();
         try {
-            reader.isReady();
-            reader.isReady();
-            reader.isReady();
+            reader.getById("subscription-id");
+            reader.getById("subscription-id");
+            reader.getById("subscription-id");
             failing.set(false);
-            reader.isReady();
+            reader.getById("subscription-id");
 
             var checkFailures = appender.list.stream()
                 .filter(event -> event.getFormattedMessage().startsWith("Failed to determine primary"))
