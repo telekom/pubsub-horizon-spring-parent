@@ -78,11 +78,11 @@ are listed in the [configuration reference](#configuration-reference).
 | PREPARED head | ZNode `prepared-path`. Announces the next version; pods may **preload** it. Never authorizes activation. |
 | ACTIVATED head | ZNode `activated-path`. The **only activation authority**. Pods activate the snapshot it references. |
 | Expected head | The last valid ACTIVATED head read by this pod. Cleared when ACTIVATED is missing, invalid or unreadable, or when the ZooKeeper connection is lost. |
-| Confirmed | The active snapshot matches the expected head. A confirmed snapshot is `FRESH`, an unconfirmed one `STALE`. |
+| Confirmed | The active snapshot was activated or re-confirmed by a valid ACTIVATED head, and neither the ZooKeeper connection nor the head nor an activation has failed since. A confirmed snapshot is `FRESH`, an unconfirmed one `STALE`. A newer ACTIVATED head does not unconfirm it while that version is being loaded (`snapshot_behind = 1`). |
 | Prepared (pending) snapshot | Loaded and validated candidate that is not yet visible to readers. At most one exists; preparing a different version replaces it. |
 | `prepare` | Loads a snapshot by `snapshotId`, checks that the entry count equals `documentCount`, validates every entry and builds the indexes. The result becomes the prepared snapshot; the active snapshot is not touched. Skipped if the head matches the active or prepared snapshot. |
 | `activate` | Atomically publishes the matching prepared snapshot to readers. If the head matches the already active snapshot, re-confirms it without reloading (e.g. `STALE` to `FRESH`). |
-| Freshness status | `UNINITIALIZED`: no active snapshot. `FRESH`: the active snapshot is confirmed; it may temporarily lag a newer expected head while that snapshot is being prepared (`snapshot_behind = 1`). `STALE`: the active snapshot is no longer confirmed because the ZooKeeper connection is `SUSPENDED`/`LOST`, ACTIVATED is missing, invalid or unreadable, or activating the expected head failed. The previous snapshot stays active in all cases. |
+| Freshness status | `UNINITIALIZED`: no active snapshot. `FRESH`: the active snapshot is confirmed; it may lag a newer expected head for as long as that snapshot is being loaded (`snapshot_behind = 1`), see [Failure behavior](#failure-behavior-and-runtime-scenarios) for a load that does not return. `STALE`: the active snapshot is no longer confirmed because the ZooKeeper connection is `SUSPENDED`/`LOST`, ACTIVATED is missing, invalid or unreadable, or activating the expected head failed. The previous snapshot stays active in all cases. |
 | Fallback mode | `hazelcast-with-mongo-fallback` (default): reads switch to Hazelcast/MongoDB when the local cache cannot serve them. `none`: reads are always local. See [Fallback behavior](#fallback-behavior). |
 | Stale-read grace | With `hazelcast-with-mongo-fallback` only: period (`stale-local-cache-read-grace-period`, default `300s`) during which a `STALE` snapshot still serves reads before the fallback is used. Measured from `staleSince`; repeated stale causes do not restart it. With `none`, a `STALE` snapshot serves reads indefinitely. |
 | First FRESH | One-time milestone when the cache becomes `FRESH` for the first time. Drives the [startup barrier](#startup-barrier); later `STALE` transitions do not reset it. |
@@ -361,7 +361,7 @@ Behavior when the contract is violated:
 | Violation | Running pods | New pods | Signals |
 |---|---|---|---|
 | Invalid or duplicate entries, at most `max-invalid-snapshot-entries` | The snapshot is activated without these entries; their subscriptions are missing locally (Comet: not found, Multiplexer: no recipient, Pulsar: 403). All entries sharing a duplicate ID are skipped. Pods stay `FRESH`. | Same | `snapshot_invalid_entries` > 0, WARN `Skipped N invalid entries of subscription snapshot` with the first 20 IDs |
-| More invalid or duplicate entries than allowed, count mismatch, deleted entries | When ACTIVATED references the snapshot: keep the previous snapshot and become `STALE`; local reads during grace, then fallback (`none`: stale local reads). Retried on every head event and `reconcile-interval`. A failed PREPARED preload is only logged; status and counters are unchanged. | Stay `UNINITIALIZED`; startup fails after `initial-snapshot-timeout` if the local cache is required | `failures_total{reason="activation"}`, `snapshot_behind`, log `Could not activate subscription snapshot`; for PREPARED only log `Could not preload PREPARED subscription snapshot` |
+| More invalid or duplicate entries than allowed, count mismatch, deleted entries | When ACTIVATED references the snapshot: keep the previous snapshot and become `STALE`; local reads during grace, then fallback (`none`: stale local reads). Retried on the next ACTIVATED event, reconnect and periodic check (`reconcile-interval`). A failed PREPARED preload is only logged; status and counters are unchanged. | Stay `UNINITIALIZED`; startup fails after `initial-snapshot-timeout` if the local cache is required | `failures_total{reason="activation"}`, `snapshot_behind`, log `Could not activate subscription snapshot`; for PREPARED only log `Could not preload PREPARED subscription snapshot` |
 | Invalid ACTIVATED head (e.g. blank `snapshotId`, missing or negative `documentCount`) | Same as a missing ACTIVATED head: `STALE`, grace, then fallback | Startup fails if the local cache is required | `failures_total{reason="zookeeper_head_read"}`, log `Could not read ACTIVATED subscription head` |
 
 A snapshot with `documentCount: 0` describes an empty subscription set. Pods activate it like any other snapshot; all
@@ -606,8 +606,9 @@ The fallback reader delegates to `JsonCacheService`. It reads Hazelcast and, if 
 Hazelcast JSON, local snapshot entries and the MongoDB fallback all produce identical `SubscriptionResource` objects
 via `SubscriptionResourceJsonMapper.createObjectMapper()` (Jackson including the JSON filter operator
 (de)serializers). MongoDB documents are read as raw BSON and converted to plain JSON: dates become ISO-8601 strings,
-`Int64`/`Decimal128` become numbers, `ObjectId` becomes a string and `_id` is ignored. A document that cannot be mapped
-fails the snapshot load or the fallback read.
+`Int64`/`Decimal128` become numbers, `ObjectId` becomes a string and `_id` is ignored. A snapshot entry that cannot be
+mapped is skipped and counted as invalid (see `max-invalid-snapshot-entries`); a document that cannot be mapped fails
+the MongoDB fallback read.
 
 ### Legacy compatibility
 
@@ -656,8 +657,9 @@ with the prefix `<SERVICE>_CACHE_LOCAL_SUBSCRIPTION_CACHE_` (`STARLIGHT`, `COMET
 | `zoo-keeper.session-timeout` | `30s` | all | ZooKeeper session timeout; the server may cap it. Must be positive. |
 | `zoo-keeper.ensemble-tracker-enabled` | `true` | all | Lets Curator follow ZooKeeper-published ensemble addresses. Set `false` locally when the ensemble is reached through mapped ports (e.g. Docker), so reconnects keep using `connect-string`. |
 
-Invalid values (missing connect string, non-absolute or identical paths, non-positive timeouts, negative durations)
-fail startup with `IllegalArgumentException`.
+Invalid values (missing connect string, non-absolute or identical paths, non-positive ZooKeeper timeouts or
+`mongo-load-timeout`, other negative durations, a negative `max-invalid-snapshot-entries`) fail startup with
+`IllegalArgumentException`. `0s` is valid where the table says so.
 
 ## Failure behavior and runtime scenarios
 
@@ -670,7 +672,8 @@ fail startup with `IllegalArgumentException`.
 | ACTIVATED missing, invalid or unreadable | `STALE` | Local during grace, then fallback | Local (stale) | Already running |
 | ACTIVATED references an invalid or incomplete snapshot | `STALE`, previous snapshot kept | Local during grace, then fallback | Local (stale) | Already running |
 | `Error` (e.g. `OutOfMemoryError`) while reading the ACTIVATED head, loading or activating | `STALE`, previous snapshot kept; watcher tasks keep running and retry | Local during grace, then fallback | Local (stale) | Already running |
-| MongoDB does not answer during a load | Server-side query time: `STALE` after `mongo-load-timeout`, previous snapshot kept; retried. Unresponsive connection: the watcher thread waits until the driver socket timeout (`socketTimeoutMS` in the MongoDB URL; default unlimited) | Local during grace, then fallback | Local (stale) | Fails after `initial-snapshot-timeout` if required |
+| MongoDB query exceeds `mongo-load-timeout` | `STALE`, previous snapshot kept; retried | Local during grace, then fallback | Local (stale) | Fails after `initial-snapshot-timeout` if required |
+| MongoDB connection stops answering during a load | Unchanged, usually `FRESH` with `snapshot_behind = 1`, until a ZooKeeper connection loss marks it `STALE`. The watcher thread waits until the driver socket timeout (`socketTimeoutMS` in the MongoDB URL; default unlimited) and handles no other head events meanwhile | Local (previous snapshot) | Local (previous snapshot) | Fails after `initial-snapshot-timeout` if required |
 | Shutdown during a running load | unchanged; the interrupted load is not counted as a failure | unchanged | unchanged | n/a |
 | Reconnect with unchanged ACTIVATED | `FRESH` (no reload) | Local | Local | n/a |
 | Local read throws | unchanged | Fallback for that request | Error | n/a |
@@ -771,7 +774,8 @@ Guaranteed:
 - lock-free in-memory reads;
 - the previous active snapshot is kept when preparation or activation fails;
 - only the ZooKeeper ACTIVATED head authorizes activation, and nothing is activated after a disconnect;
-- bounded stale reads with `hazelcast-with-mongo-fallback`.
+- bounded stale reads with `hazelcast-with-mongo-fallback`: the bound applies to the time in `STALE`; a load that hangs
+  without `socketTimeoutMS` keeps the previous snapshot `FRESH`.
 
 Not provided:
 
