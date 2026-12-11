@@ -26,17 +26,22 @@ import java.time.Duration;
 import java.util.Collection;
 import java.util.Date;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -81,6 +86,57 @@ class MongoSubscriptionSnapshotLoaderTest {
         doThrow(timeout).when(findIterable).into(any());
 
         assertSame(timeout, assertThrows(IllegalStateException.class, () -> loader.load(head)));
+    }
+
+    @Test
+    void shouldAbandonLoadWhenMongoDoesNotAnswerWithinReadDeadline() throws InterruptedException {
+        var head = snapshotHead("snapshot-1", 1L);
+        var read = blockReadUntilInterrupted();
+        var deadlineLoader = new MongoSubscriptionSnapshotLoader(
+                mongoTemplate, SNAPSHOT_COLLECTION, LOAD_TIMEOUT, 0, Duration.ofSeconds(1));
+        try {
+            var exception = assertTimeoutPreemptively(Duration.ofSeconds(10),
+                    () -> assertThrows(SubscriptionCacheSnapshotException.class, () -> deadlineLoader.load(head)));
+
+            assertTrue(exception.getMessage().contains("did not complete"));
+            // Cancelling before the read thread ran is also correct; otherwise its blocked read must be interrupted.
+            if (read.started().await(1, TimeUnit.SECONDS)) {
+                assertTrue(read.interrupted().await(10, TimeUnit.SECONDS), "the blocked read must be interrupted");
+            }
+        } finally {
+            read.release().countDown();
+        }
+    }
+
+    @Test
+    void shouldStopReadAndKeepInterruptWhenCallerIsInterrupted() throws Exception {
+        var head = snapshotHead("snapshot-1", 1L);
+        var read = blockReadUntilInterrupted();
+        var callerInterrupted = new AtomicBoolean();
+        var outcome = new AtomicReference<Throwable>();
+
+        var caller = Thread.ofPlatform().start(() -> {
+            try {
+                loader.load(head);
+            } catch (RuntimeException exception) {
+                outcome.set(exception);
+                callerInterrupted.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        try {
+            assertTrue(read.started().await(10, TimeUnit.SECONDS));
+            // Only a virtual thread releases a socket read blocked on a connection that never answers.
+            assertTrue(read.virtualThread().get(), "the MongoDB read must run on a virtual thread");
+            caller.interrupt();
+            caller.join(10_000);
+            assertFalse(caller.isAlive(), "the interrupted caller must return");
+
+            assertInstanceOf(InterruptedException.class, outcome.get().getCause());
+            assertTrue(callerInterrupted.get(), "the caller keeps its interrupt for the reconciler");
+            assertTrue(read.interrupted().await(10, TimeUnit.SECONDS), "the blocked read must be interrupted");
+        } finally {
+            read.release().countDown();
+        }
     }
 
     @Test
@@ -260,6 +316,28 @@ class MongoSubscriptionSnapshotLoaderTest {
 
     private static Document subscriptionOf(Document entry) {
         return entry.get("resource", Document.class).get("spec", Document.class).get("subscription", Document.class);
+    }
+
+    private record BlockedRead(CountDownLatch started, CountDownLatch interrupted, CountDownLatch release,
+                               AtomicBoolean virtualThread) {
+    }
+
+    private BlockedRead blockReadUntilInterrupted() {
+        var read = new BlockedRead(new CountDownLatch(1), new CountDownLatch(1), new CountDownLatch(1),
+                new AtomicBoolean());
+        returnEntries();
+        doAnswer(invocation -> {
+            read.virtualThread().set(Thread.currentThread().isVirtual());
+            read.started().countDown();
+            try {
+                read.release().await(60, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                read.interrupted().countDown();
+                throw new IllegalStateException("read interrupted", exception);
+            }
+            return invocation.getArgument(0);
+        }).when(findIterable).into(any());
+        return read;
     }
 
     private void returnEntries(Document... entries) {

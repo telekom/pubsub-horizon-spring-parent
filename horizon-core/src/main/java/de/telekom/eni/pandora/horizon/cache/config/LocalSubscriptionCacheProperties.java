@@ -21,7 +21,7 @@ public class LocalSubscriptionCacheProperties {
 
     private String snapshotCollection = "subscriptions.subscriber.horizon.telekom.de.v1-snapshots";
 
-    // Server-side limit (maxTimeMS) for a snapshot load; unresponsive connections need socketTimeoutMS in the URL.
+    // Server-side limit (maxTimeMS) for a snapshot load; the watcher stops waiting for the read 30s later.
     private Duration mongoLoadTimeout = Duration.ofSeconds(60);
 
     // Only applies to HAZELCAST_WITH_MONGO_FALLBACK.

@@ -475,7 +475,8 @@ connection-state changes and commit-gate mutations. The cache itself is lock-fre
 ### Cache operations
 
 `prepare(snapshotHead)` loads all entries with `snapshotId` from `snapshot-collection` (bounded by
-`mongo-load-timeout`), checks the entry count against `documentCount`, validates every entry and builds the indexes. It
+`mongo-load-timeout` on the server; the watcher stops waiting for the read 30 s later and cancels it), checks the entry
+count against `documentCount`, validates every entry and builds the indexes. It
 is skipped when the head matches the active or the prepared snapshot. `activate(snapshotHead)` publishes the matching
 candidate through one atomic reference update.
 
@@ -643,7 +644,7 @@ with the prefix `<SERVICE>_CACHE_LOCAL_SUBSCRIPTION_CACHE_` (`STARLIGHT`, `COMET
 | `enabled` | `false` | all | Enables the local cache. When `false`, no local-cache or ZooKeeper bean is created. |
 | `fallback-mode` | `hazelcast-with-mongo-fallback` | all | Read source when the local cache cannot serve reads. `none` never reads Hazelcast. |
 | `snapshot-collection` | `subscriptions.subscriber.horizon.telekom.de.v1-snapshots` | all | MongoDB collection with snapshot entries. |
-| `mongo-load-timeout` | `60s` | all | Server-side limit (`maxTimeMS`) for a snapshot load query. Does not cover connections that never answer; bound those with `socketTimeoutMS` in the MongoDB URL. |
+| `mongo-load-timeout` | `60s` | all | Server-side limit (`maxTimeMS`) for a snapshot load query. The watcher stops waiting for a snapshot read 30 s after this limit and cancels it, so a connection that never answers cannot block it. |
 | `stale-local-cache-read-grace-period` | `300s` | `hazelcast-with-mongo-fallback` | How long a `STALE` snapshot may serve reads. `0s` switches immediately. |
 | `require-local-cache-at-startup` | `true` | `hazelcast-with-mongo-fallback` | Startup waits for the first `FRESH` snapshot. `none` always waits. With `false`, startup does not check Hazelcast either. |
 | `initial-snapshot-timeout` | `15s` | when startup waits | Maximum wait for the first `FRESH` snapshot; expiry fails startup. `0s` waits indefinitely. |
@@ -674,8 +675,8 @@ Invalid values (missing connect string, non-absolute or identical paths, non-pos
 | ACTIVATED references an invalid or incomplete snapshot | `STALE`, previous snapshot kept | Local during grace, then fallback | Local (stale) | Already running |
 | `Error` (e.g. `OutOfMemoryError`) while reading the ACTIVATED head, loading or activating | `STALE`, previous snapshot kept; watcher tasks keep running and retry | Local during grace, then fallback | Local (stale) | Already running |
 | MongoDB query exceeds `mongo-load-timeout` | `STALE`, previous snapshot kept; retried | Local during grace, then fallback | Local (stale) | Fails after `initial-snapshot-timeout` if required |
-| MongoDB connection stops answering during a load | Unchanged, usually `FRESH` with `snapshot_behind = 1`, until a ZooKeeper connection loss marks it `STALE`. The watcher thread waits until the driver socket timeout (`socketTimeoutMS` in the MongoDB URL; default unlimited) and handles no other head events meanwhile | Local (previous snapshot) | Local (previous snapshot) | Fails after `initial-snapshot-timeout` if required |
-| Shutdown during a running load | unchanged; the interrupted load is not counted as a failure | unchanged | unchanged | n/a |
+| MongoDB connection stops answering during a load | Unchanged while the watcher waits; it stops waiting `mongo-load-timeout` + 30 s after the read started and cancels it, and handles no other head events meanwhile. A cancelled ACTIVATED load then behaves like a query exceeding `mongo-load-timeout` (`STALE`, retried); a cancelled PREPARED preload is only logged, and a queued ACTIVATED event reads the current head and loads it again, so a stalled preload followed by a stalled ACTIVATED load keeps the previous snapshot `FRESH` for up to twice this time | Local during grace, then fallback | Local (stale) | Fails after `initial-snapshot-timeout` if required |
+| Shutdown during a running load | unchanged; the watcher stops waiting, cancels the MongoDB read and does not count it as a failure | unchanged | unchanged | n/a |
 | Reconnect with unchanged ACTIVATED | `FRESH` (no reload) | Local | Local | n/a |
 | Local read throws | unchanged | Fallback for that request | Error | n/a |
 | Local and fallback read fail | unchanged | `SubscriptionCacheReadException` | Error | n/a |
@@ -775,8 +776,9 @@ Guaranteed:
 - lock-free in-memory reads;
 - the previous active snapshot is kept when preparation or activation fails;
 - only the ZooKeeper ACTIVATED head authorizes activation, and nothing is activated after a disconnect;
-- bounded stale reads with `hazelcast-with-mongo-fallback`: the bound applies to the time in `STALE`; a load that hangs
-  without `socketTimeoutMS` keeps the previous snapshot `FRESH`.
+- bounded stale reads with `hazelcast-with-mongo-fallback`: the bound applies to the time in `STALE`; the watcher waits
+  at most `mongo-load-timeout` + 30 s for one snapshot read, but a stalled preload and a following stalled ACTIVATED load
+  can keep the previous snapshot `FRESH` for up to twice that time.
 
 Not provided:
 
@@ -792,7 +794,7 @@ The guarantees rely on these mechanisms; each has a deliberate boundary.
 
 | Safeguard | Protects against | Boundary |
 |---|---|---|
-| Single-thread executor and latest-task tracking | Overlapping reconciliation and running obsolete, still-pending PREPARED or reconnect work. | Does not interrupt a task or MongoDB load that has already started. |
+| Single-thread executor and latest-task tracking | Overlapping reconciliation and running obsolete, still-pending PREPARED or reconnect work. | A newer event does not interrupt a task or MongoDB load that has already started; the watcher waits at most `mongo-load-timeout` + 30 s for a snapshot read, and shutdown cancels the wait and the read. |
 | Connection epoch (`tryRunInEpoch`) | Delayed work from an old ZooKeeper connection starting after reconnect. | Detects an epoch change but does not stop in-flight work. |
 | `CacheCommitGate` under the watcher monitor | A stale head decision changing the expected head or activating a snapshot after a connection transition. | Only mutations routed through the gate are checked; `prepare` may finish with an invisible candidate. |
 | ACTIVATED-only authority and snapshot validation | PREPARED, malformed, incomplete, or version-mismatched data becoming active. | PREPARED remains a preload hint; it never authorizes activation. |
