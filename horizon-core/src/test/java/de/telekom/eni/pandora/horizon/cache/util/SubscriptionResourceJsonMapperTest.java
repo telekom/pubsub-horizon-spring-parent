@@ -59,6 +59,25 @@ class SubscriptionResourceJsonMapperTest {
     }
 
     @Test
+    void mapsIntegralDoublesLikeHazelcastJson() throws Exception {
+        var json = objectMapper.writeValueAsString(subscriptionWithFilters());
+        var fromHazelcast = objectMapper.readValue(json, SubscriptionResource.class);
+
+        // A publisher may store integral numbers as BSON doubles (e.g. 12.0), while its Hazelcast JSON contains 12.
+        var document = (Document) toDoubles(Document.parse(json));
+
+        assertSameContent(fromHazelcast, jsonMapper.fromDocument(document));
+    }
+
+    @Test
+    void keepsFractionalDoubles() throws Exception {
+        var json = objectMapper.writeValueAsString(subscriptionWithFilters(12.5));
+        var fromHazelcast = objectMapper.readValue(json, SubscriptionResource.class);
+
+        assertSameContent(fromHazelcast, jsonMapper.fromDocument(Document.parse(json)));
+    }
+
+    @Test
     void rejectsDocumentsThatCannotBeMapped() {
         var document = new Document("spec", new Document("subscription", new Document("retryableStatusCodes", "no list")));
 
@@ -84,13 +103,31 @@ class SubscriptionResourceJsonMapperTest {
         return node;
     }
 
+    private static Object toDoubles(Object node) {
+        if (node instanceof Document document) {
+            document.replaceAll((key, value) -> toDoubles(value));
+            return document;
+        }
+        if (node instanceof List<?> list) {
+            return list.stream().map(SubscriptionResourceJsonMapperTest::toDoubles).toList();
+        }
+        if (node instanceof Integer number) {
+            return number.doubleValue();
+        }
+        return node;
+    }
+
     private static SubscriptionResource subscriptionWithFilters() {
+        return subscriptionWithFilters(12);
+    }
+
+    private static <T extends Comparable<T>> SubscriptionResource subscriptionWithFilters(T threshold) {
         var trigger = new SubscriptionTrigger();
         trigger.setResponseFilter(List.of("$.data.id"));
         trigger.setSelectionFilter(Map.of("type", "order"));
         trigger.setAdvancedSelectionFilter(new AndOperator(List.of(
             new EqualsOperator<>("$.foo", "bar"),
-            new GreaterEqualOperator<>("$.number", 12))));
+            new GreaterEqualOperator<>("$.number", threshold))));
 
         var subscription = new Subscription();
         subscription.setSubscriptionId("subscription-id");

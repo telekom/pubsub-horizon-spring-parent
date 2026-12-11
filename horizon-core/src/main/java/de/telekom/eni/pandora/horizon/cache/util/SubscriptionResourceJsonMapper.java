@@ -11,6 +11,7 @@ import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import org.bson.Document;
 import org.bson.json.JsonMode;
 import org.bson.json.JsonWriterSettings;
+import org.bson.json.StrictJsonWriter;
 
 import java.time.Instant;
 
@@ -20,11 +21,15 @@ import java.time.Instant;
  */
 public final class SubscriptionResourceJsonMapper {
 
+    // Integral doubles below this bound are converted to long without losing precision.
+    private static final double MAX_EXACT_INTEGRAL_DOUBLE = 1e15;
+
     // Plain JSON values as in the Hazelcast JSON written by the publisher, not MongoDB extended JSON.
     private static final JsonWriterSettings JSON_SETTINGS = JsonWriterSettings.builder()
         .outputMode(JsonMode.RELAXED)
         .dateTimeConverter((value, writer) -> writer.writeString(Instant.ofEpochMilli(value).toString()))
         .int64Converter((value, writer) -> writer.writeNumber(Long.toString(value)))
+        .doubleConverter(SubscriptionResourceJsonMapper::writeDouble)
         .decimal128Converter((value, writer) -> writer.writeNumber(value.toString()))
         .objectIdConverter((value, writer) -> writer.writeString(value.toHexString()))
         .build();
@@ -54,6 +59,23 @@ public final class SubscriptionResourceJsonMapper {
         var mapper = new ObjectMapper();
         mapper.registerModule(new FailSafeOperatorModule());
         return mapper;
+    }
+
+    /**
+     * Writes integral doubles without a fraction, as the publisher's Go JSON in Hazelcast does. Otherwise a filter value
+     * stored as {@code 5.0} would become a {@link Double} instead of an {@link Integer} and compare differently.
+     */
+    private static void writeDouble(Double value, StrictJsonWriter writer) {
+        if (!Double.isFinite(value)) {
+            // Unchanged RELAXED output for NaN and infinity.
+            writer.writeStartObject();
+            writer.writeString("$numberDouble", value.toString());
+            writer.writeEndObject();
+        } else if (value == Math.rint(value) && Math.abs(value) < MAX_EXACT_INTEGRAL_DOUBLE) {
+            writer.writeNumber(Long.toString(value.longValue()));
+        } else {
+            writer.writeNumber(Double.toString(value));
+        }
     }
 
     /**
