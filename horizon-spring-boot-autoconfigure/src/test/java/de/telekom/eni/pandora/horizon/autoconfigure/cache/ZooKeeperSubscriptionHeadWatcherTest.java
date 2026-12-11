@@ -44,6 +44,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.timeout;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -441,6 +442,27 @@ class ZooKeeperSubscriptionHeadWatcherTest {
 
                 client.delete().forPath("/subscriptions/prepared");
                 awaitObserved(observed, "missing:active-2");
+            }
+        }
+    }
+
+    @Test
+    void curatorConnectionLossReachesReconcilerThroughRegisteredListener() throws Exception {
+        try (var server = new TestingServer();
+             var client = CuratorFrameworkFactory.newClient(server.getConnectString(), new RetryOneTime(100))) {
+            client.start();
+            assertTrue(client.blockUntilConnected(10, TimeUnit.SECONDS));
+            var reconciler = mock(ZooKeeperSubscriptionHeadReconciler.class);
+            try (var watcher = new ZooKeeperSubscriptionHeadWatcher(client,
+                "/subscriptions/prepared", "/subscriptions/activate", reconciler,
+                Duration.ofMinutes(5), Duration.ZERO, Duration.ZERO, manualScheduler(new AtomicReference<>()))) {
+                watcher.start();
+                watcher.getInitialReconciliation().toCompletableFuture().get(10, TimeUnit.SECONDS);
+
+                // A real disconnect is delivered by Curator, not by calling the listener directly.
+                server.stop();
+
+                verify(reconciler, timeout(10_000)).onConnectionLost();
             }
         }
     }

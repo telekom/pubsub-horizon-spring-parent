@@ -115,6 +115,17 @@ class FallbackSubscriptionCacheReaderTest {
     }
 
     @Test
+    void shouldReturnPrimaryQueryResultWithoutFallback() throws SubscriptionCacheReadException {
+        var expected = List.of(new SubscriptionResource());
+        when(primary.isReady()).thenReturn(true);
+        when(primary.findByEnvironmentAndEventType("production", "event-type")).thenReturn(expected);
+
+        assertEquals(expected, reader.findByEnvironmentAndEventType("production", "event-type"));
+
+        verify(fallback, never()).findByEnvironmentAndEventType(any(), any());
+    }
+
+    @Test
     void shouldUseFallbackWhenPrimaryReadinessCheckFails() throws SubscriptionCacheReadException {
         var expected = List.of(new SubscriptionResource());
         when(primary.isReady()).thenThrow(new IllegalStateException("primary unavailable"));
