@@ -28,4 +28,17 @@ public class CacheProperties {
 
     private Map<String, String> attributes = new HashMap<>();
 
+    @Getter
+    @Setter
+    public static class DeDuplicationProperties {
+
+        private boolean enabled = false;
+
+        private String defaultCacheName = "deduplication";
+
+        private long ttlInSeconds = 0;
+
+        private long maxIdleInSeconds = 1800;
+    }
+
 }

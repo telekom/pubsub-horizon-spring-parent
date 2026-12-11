@@ -50,6 +50,18 @@ public class DeDuplicationServiceTest {
         assertTrue(service.isEnabled("deduplication"));
     }
 
+    @Test
+    void testExistingDeDuplicationPropertiesApi() {
+        CacheProperties.DeDuplicationProperties properties = new CacheProperties.DeDuplicationProperties();
+        properties.setEnabled(true);
+        cacheProperties.setEnabled(true);
+        cacheProperties.setDeDuplication(properties);
+
+        CacheProperties.DeDuplicationProperties configuredProperties = cacheProperties.getDeDuplication();
+        assertSame(properties, configuredProperties);
+        assertTrue(service.isEnabled("deduplication"));
+    }
+
 
     @SuppressWarnings("unchecked")
     IMap<String, String> mockCache() {
