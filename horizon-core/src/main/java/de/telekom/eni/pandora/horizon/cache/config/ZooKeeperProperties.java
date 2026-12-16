@@ -6,7 +6,6 @@ package de.telekom.eni.pandora.horizon.cache.config;
 
 import lombok.Getter;
 import lombok.Setter;
-import org.springframework.context.annotation.Configuration;
 
 import java.time.Duration;
 
