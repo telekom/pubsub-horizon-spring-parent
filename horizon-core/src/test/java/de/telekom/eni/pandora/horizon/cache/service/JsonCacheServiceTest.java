@@ -12,6 +12,7 @@ import com.hazelcast.core.HazelcastJsonValue;
 import com.hazelcast.map.IMap;
 import de.telekom.eni.pandora.horizon.cache.fallback.SubscriptionCacheMongoFallback;
 import de.telekom.eni.pandora.horizon.cache.util.Query;
+import de.telekom.eni.pandora.horizon.cache.util.SubscriptionResourceJsonMapper;
 import de.telekom.eni.pandora.horizon.exception.JsonCacheException;
 import de.telekom.eni.pandora.horizon.filter.FailSafeOperatorModule;
 import de.telekom.eni.pandora.horizon.filter.InvalidOperator;
@@ -21,7 +22,7 @@ import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResourceSp
 import de.telekom.eni.pandora.horizon.model.dummy.CacheDummy;
 import de.telekom.eni.pandora.horizon.mongo.config.MongoProperties;
 import de.telekom.eni.pandora.horizon.mongo.model.SubscriptionMongoDocument;
-import de.telekom.eni.pandora.horizon.mongo.repository.SubscriptionsMongoRepo;
+import org.bson.Document;
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
@@ -30,7 +31,10 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.data.mongodb.core.CollectionCallback;
+import org.springframework.data.mongodb.core.MongoTemplate;
 
+import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -43,7 +47,7 @@ import static org.mockito.Mockito.*;
 class JsonCacheServiceTest {
 
     private HazelcastInstance hazelcastInstance;
-    private SubscriptionsMongoRepo subscriptionsMongoRepo;
+    private MongoTemplate mongoTemplate;
     private JsonCacheService<SubscriptionResource> jsonCacheService;
 
     private static final String TEST_MAP_NAME = "testMap";
@@ -55,7 +59,7 @@ class JsonCacheServiceTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         hazelcastInstance = mock(HazelcastInstance.class);
-        subscriptionsMongoRepo = mock(SubscriptionsMongoRepo.class);
+        mongoTemplate = mock(MongoTemplate.class);
         IMap<String, HazelcastJsonValue> mockMap = mock(IMap.class);
 
         jsonCacheService = new JsonCacheService<>(
@@ -65,7 +69,8 @@ class JsonCacheServiceTest {
                 hazelcastInstance,
                 TEST_MAP_NAME
         );
-        jsonCacheService.setJsonCacheFallback(new SubscriptionCacheMongoFallback(subscriptionsMongoRepo, mongoProperties));
+        jsonCacheService.setJsonCacheFallback(new SubscriptionCacheMongoFallback(mongoTemplate, mongoProperties,
+                new SubscriptionResourceJsonMapper()));
     }
 
     @Test
@@ -196,7 +201,7 @@ class JsonCacheServiceTest {
         // Prepare test data and simulate Hazelcast map unavailability
         when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
         SubscriptionMongoDocument mockDocument = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
-        when(subscriptionsMongoRepo.findByType(TEST_SUBSCRIPTION_TYPE)).thenReturn(List.of(mockDocument));
+        stubMongoFind(mockDocument);
 
         // Call method to test
         Query query = Query.builder(SubscriptionMongoDocument.class)
@@ -207,7 +212,7 @@ class JsonCacheServiceTest {
 
         // Verify result
         verify(hazelcastInstance, times(1)).getMap(TEST_MAP_NAME);
-        verify(subscriptionsMongoRepo, times(1)).findByType(TEST_SUBSCRIPTION_TYPE);
+        verify(mongoTemplate, times(1)).find(anyMongoQuery(), eq(Document.class), anyString());
         assertFalse(cacheResult.isEmpty(), "Result should be filled");
         assertEquals(TEST_SUBSCRIPTION_ID, cacheResult.getFirst().getSpec().getSubscription().getSubscriptionId(), "SubscriptionId should match");
     }
@@ -240,14 +245,14 @@ class JsonCacheServiceTest {
         // Prepare test data and simulate Hazelcast map unavailability
         SubscriptionMongoDocument mockDocument = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
         when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
-        when(subscriptionsMongoRepo.findBySubscriptionId(TEST_SUBSCRIPTION_ID)).thenReturn(List.of(mockDocument));
+        stubMongoFindById(mockDocument);
 
         // Call method to test
         Optional<SubscriptionResource> result = jsonCacheService.getByKey(TEST_SUBSCRIPTION_ID);
 
         // Verify result
         verify(hazelcastInstance, times(1)).getMap(TEST_MAP_NAME);
-        verify(subscriptionsMongoRepo, times(1)).findBySubscriptionId(TEST_SUBSCRIPTION_ID);
+        verify(mongoTemplate, times(1)).execute(anyString(), any(CollectionCallback.class));
         assertTrue(result.isPresent(), "Result should be present");
         assertEquals(TEST_SUBSCRIPTION_ID, result.get().getSpec().getSubscription().getSubscriptionId(), "SubscriptionId should match");
     }
@@ -280,14 +285,14 @@ class JsonCacheServiceTest {
         // Prepare test data and simulate Hazelcast map unavailability
         SubscriptionMongoDocument mockDocument = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
         when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
-        when(subscriptionsMongoRepo.findAll()).thenReturn(List.of(mockDocument));
+        when(mongoTemplate.findAll(eq(Document.class), anyString())).thenReturn(List.of(toDocument(mockDocument)));
 
         // Call method to test
         List<SubscriptionResource> result = jsonCacheService.getAll();
 
         // Verify result
         verify(hazelcastInstance, times(1)).getMap(TEST_MAP_NAME);
-        verify(subscriptionsMongoRepo, times(1)).findAll();
+        verify(mongoTemplate, times(1)).findAll(eq(Document.class), anyString());
         assertFalse(result.isEmpty(), "Result should be filled");
         assertEquals(TEST_SUBSCRIPTION_ID, result.getFirst().getSpec().getSubscription().getSubscriptionId(), "SubscriptionId should match");
     }
@@ -346,7 +351,7 @@ class JsonCacheServiceTest {
         // Prepare test data and simulate Hazelcast
         SubscriptionMongoDocument mockDocument = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
         when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
-        when(subscriptionsMongoRepo.findBySubscriptionId(TEST_SUBSCRIPTION_ID)).thenReturn(List.of(mockDocument));
+        stubMongoFindById(mockDocument);
 
         // Call method to test indirectly, because its private
         Optional<SubscriptionResource> result = jsonCacheService.getByKey(TEST_SUBSCRIPTION_ID);
@@ -400,7 +405,7 @@ class JsonCacheServiceTest {
         // Prepare test data and simulate Hazelcast map unavailability
         when(hazelcastInstance.getMap(TEST_MAP_NAME)).thenThrow(new HazelcastClientOfflineException());
         SubscriptionMongoDocument mockDocument = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
-        when(subscriptionsMongoRepo.findByType(any())).thenReturn(List.of(mockDocument));
+        stubMongoFind(mockDocument);
 
         // Call method getQuery to map subscriptions for fallback scenario
         Query query = Query.builder(SubscriptionMongoDocument.class)
@@ -423,6 +428,29 @@ class JsonCacheServiceTest {
         assertEquals(mockSubscription.getType(), resultSubscription.getType(), "Type should match");
         assertEquals(mockSubscription.getCallback(), resultSubscription.getCallback(), "Callback should match");
 
+    }
+
+    private void stubMongoFind(SubscriptionMongoDocument document) {
+        when(mongoTemplate.find(anyMongoQuery(), eq(Document.class), anyString()))
+                .thenReturn(List.of(toDocument(document)));
+    }
+
+    @SuppressWarnings("unchecked")
+    private void stubMongoFindById(SubscriptionMongoDocument document) {
+        when(mongoTemplate.execute(anyString(), any(CollectionCallback.class)))
+                .thenReturn(new ArrayList<>(List.of(toDocument(document))));
+    }
+
+    private static org.springframework.data.mongodb.core.query.Query anyMongoQuery() {
+        return any(org.springframework.data.mongodb.core.query.Query.class);
+    }
+
+    private static Document toDocument(SubscriptionMongoDocument document) {
+        try {
+            return Document.parse(SubscriptionResourceJsonMapper.createObjectMapper().writeValueAsString(document));
+        } catch (JsonProcessingException exception) {
+            throw new IllegalStateException(exception);
+        }
     }
 
     // Helper method to create a mock SubscriptionMongoDocument

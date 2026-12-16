@@ -13,7 +13,7 @@ import de.telekom.eni.pandora.horizon.cache.util.Query;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionTrigger;
 import de.telekom.eni.pandora.horizon.mongo.config.MongoProperties;
-import de.telekom.eni.pandora.horizon.mongo.repository.SubscriptionsMongoRepo;
+import org.springframework.data.mongodb.core.MongoTemplate;
 import io.fabric8.kubernetes.client.utils.Serialization;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -47,7 +47,7 @@ class FailSafeOperatorRegistrationTest {
                 Map.entry("other", new HazelcastJsonValue("{\"spec\":{\"subscription\":{\"subscriptionId\":\"other\"}}}")))));
 
         var cache = new JsonCacheAutoconfiguration().subscriptionCache(
-                hazelcast, mock(ApplicationEventPublisher.class), mock(SubscriptionsMongoRepo.class), new MongoProperties());
+                hazelcast, mock(ApplicationEventPublisher.class), mock(MongoTemplate.class), new MongoProperties());
 
         var result = cache.getQuery(Query.builder(SubscriptionResource.class).addMatcher("spec.subscription.type", "t").build());
 

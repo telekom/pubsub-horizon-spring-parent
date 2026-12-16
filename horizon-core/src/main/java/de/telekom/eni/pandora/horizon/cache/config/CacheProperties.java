@@ -22,6 +22,8 @@ public class CacheProperties {
 
     private boolean enabled = false;
 
+    private LocalSubscriptionCacheProperties localSubscriptionCache = new LocalSubscriptionCacheProperties();
+
     private DeDuplicationProperties deDuplication = new DeDuplicationProperties();
 
     private Map<String, String> attributes = new HashMap<>();
@@ -36,7 +38,7 @@ public class CacheProperties {
 
         private long ttlInSeconds = 0;
 
-        private long maxIdleInSeconds = 1800; // 30 minutes
+        private long maxIdleInSeconds = 1800;
     }
 
 }

@@ -84,7 +84,7 @@ public class JsonCacheService<T> {
         return Optional.empty();
     }
 
-     public List<T> getQuery(Query query) throws JsonCacheException {
+    public List<T> getQuery(Query query) throws JsonCacheException {
         IMap<String, HazelcastJsonValue> map = getCacheMap();
         Collection<Map.Entry<String, HazelcastJsonValue>> entries;
 
@@ -180,7 +180,7 @@ public class JsonCacheService<T> {
                 }
 
                 map = hazelcastInstance.getMap(cacheMapName);
-                int mapSize = map.size();
+                map.size();
 
                 if (!listenerAdded && jsonEntryMapEventBroadcaster != null) {
                     map.addEntryListener(jsonEntryMapEventBroadcaster, true);
