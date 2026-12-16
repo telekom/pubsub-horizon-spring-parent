@@ -63,8 +63,19 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
                                                              List<SubscriptionSnapshotEntry> entries,
                                                              InvalidSnapshotEntries invalidEntries) {
         var subscriptionsById = new LinkedHashMap<String, SubscriptionResource>();
+        var seenIds = new HashSet<String>();
         var duplicateIds = new HashSet<String>();
         for (var entry : entries) {
+            var readableId = subscriptionIdOf(entry);
+            if (readableId != null && !seenIds.add(readableId)) {
+                // Entry order is not defined, so no entry of a duplicate ID is kept, valid or not.
+                var duplicate = new SubscriptionCacheSnapshotException("Duplicate subscription id: " + readableId);
+                if (duplicateIds.add(readableId) && subscriptionsById.remove(readableId) != null) {
+                    invalidEntries.reject(readableId, duplicate);
+                }
+                invalidEntries.reject(readableId, duplicate);
+                continue;
+            }
             if (entry == null || entry.getResource() == null) {
                 invalidEntries.reject(entry == null ? null : entry.getSubscriptionId(),
                     new SubscriptionCacheSnapshotException("Invalid subscription snapshot entry without resource"));
@@ -76,18 +87,18 @@ record IndexedSubscriptionSnapshot(SnapshotVersion version,
                 invalidEntries.reject(entry.getSubscriptionId(), new SubscriptionCacheSnapshotException(validationError));
                 continue;
             }
-            var subscriptionId = resource.getSpec().getSubscription().getSubscriptionId();
-            if (duplicateIds.contains(subscriptionId) || subscriptionsById.putIfAbsent(subscriptionId, resource) != null) {
-                // Entry order is not defined, so no copy of a duplicate ID is kept.
-                var duplicate = new SubscriptionCacheSnapshotException("Duplicate subscription id: " + subscriptionId);
-                if (duplicateIds.add(subscriptionId)) {
-                    subscriptionsById.remove(subscriptionId);
-                    invalidEntries.reject(subscriptionId, duplicate);
-                }
-                invalidEntries.reject(subscriptionId, duplicate);
-            }
+            subscriptionsById.put(readableId, resource);
         }
         return index(SnapshotVersion.from(snapshotHead), subscriptionsById.values(), invalidEntries.count());
+    }
+
+    /** Returns the subscription ID of the entry's resource, or {@code null} if it cannot be read. */
+    private static String subscriptionIdOf(SubscriptionSnapshotEntry entry) {
+        if (entry == null || entry.getResource() == null || entry.getResource().getSpec() == null
+                || entry.getResource().getSpec().getSubscription() == null) {
+            return null;
+        }
+        return entry.getResource().getSpec().getSubscription().getSubscriptionId();
     }
 
     /** Returns the snapshot ID of this snapshot, or {@code null} for the empty snapshot. */

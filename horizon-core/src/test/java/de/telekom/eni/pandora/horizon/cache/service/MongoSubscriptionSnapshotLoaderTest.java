@@ -287,6 +287,22 @@ class MongoSubscriptionSnapshotLoaderTest {
         assertEquals(1, snapshot.findByEnvironmentAndEventType("production", "event-type").size());
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void shouldSkipValidEntrySharingItsIdWithInvalidEntry(boolean invalidFirst) {
+        var valid = snapshotEntry("snapshot-1", "shared");
+        var invalid = snapshotEntry("snapshot-1", "shared");
+        subscriptionOf(invalid).remove("type");
+        var shared = invalidFirst ? List.of(invalid, valid) : List.of(valid, invalid);
+        returnEntries(shared.get(0), shared.get(1), snapshotEntry("snapshot-1", "healthy"));
+
+        var snapshot = tolerantLoader(10).load(snapshotHead("snapshot-1", 3L));
+
+        assertEquals(2, snapshot.invalidEntryCount());
+        assertTrue(snapshot.getById("shared").isEmpty());
+        assertTrue(snapshot.getById("healthy").isPresent());
+    }
+
     @Test
     void shouldRejectSnapshotWithMoreInvalidEntriesThanAllowed() {
         var first = snapshotEntry("snapshot-1", "first");

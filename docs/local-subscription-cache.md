@@ -491,7 +491,8 @@ candidate through one atomic reference update.
 | `activate` | No prepared snapshot, or prepared snapshot does not match | `IllegalStateException` | Unchanged |
 
 Entry validation flags unreadable entries, missing `resource`, `spec` or `spec.subscription`, a missing subscription
-ID, environment or event type, and duplicate subscription IDs (all entries with that ID). Up to
+ID, environment or event type, and duplicate subscription IDs (all entries with that ID, including invalid entries
+whose subscription ID can be read; entries without a readable ID do not take part). Up to
 `max-invalid-snapshot-entries` such entries are skipped; one more rejects the snapshot. The limit protects against
 systematic errors, e.g. a bug or schema change on the snapshot side, which would otherwise activate an almost empty
 snapshot on all pods; individual invalid entries are tolerated up to the limit and reported via
