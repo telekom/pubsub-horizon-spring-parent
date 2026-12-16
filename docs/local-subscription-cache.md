@@ -492,7 +492,10 @@ candidate through one atomic reference update.
 
 Entry validation flags unreadable entries, missing `resource`, `spec` or `spec.subscription`, a missing subscription
 ID, environment or event type, and duplicate subscription IDs (all entries with that ID). Up to
-`max-invalid-snapshot-entries` such entries are skipped; one more rejects the snapshot. The `documentCount` check counts
+`max-invalid-snapshot-entries` such entries are skipped; one more rejects the snapshot. The limit protects against
+systematic errors, e.g. a bug or schema change on the snapshot side, which would otherwise activate an almost empty
+snapshot on all pods; individual invalid entries are tolerated up to the limit and reported via
+`snapshot_invalid_entries`. The `documentCount` check counts
 all stored entries, so skipping never hides an incomplete snapshot. After a failed activation the reconciler discards
 the prepared candidate only if it belongs to the failed version; a preload of a different version is kept.
 
