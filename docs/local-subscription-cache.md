@@ -610,8 +610,9 @@ via `SubscriptionResourceJsonMapper.createObjectMapper()` (Jackson including the
 `Int64`/`Decimal128` become numbers, integral doubles are written without a fraction (`5.0` becomes `5`, as in the
 publisher's Hazelcast JSON, so that JSON filter values keep the same number type), `ObjectId` becomes a string and
 `_id` is ignored. A snapshot entry that cannot be
-mapped is skipped and counted as invalid (see `max-invalid-snapshot-entries`); a document that cannot be mapped fails
-the MongoDB fallback read.
+mapped is skipped and counted as invalid (see `max-invalid-snapshot-entries`); a document that cannot be mapped is
+skipped by `getQuery`/`getAll` of the MongoDB fallback, as in Hazelcast, and logged by `_id` at most once a minute,
+while a lookup by ID of such a document throws `JsonCacheException`, as for an unreadable Hazelcast entry.
 
 ### Legacy compatibility
 

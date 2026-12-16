@@ -9,6 +9,7 @@ import com.mongodb.client.FindIterable;
 import com.mongodb.client.MongoCollection;
 import de.telekom.eni.pandora.horizon.cache.util.Query;
 import de.telekom.eni.pandora.horizon.cache.util.SubscriptionResourceJsonMapper;
+import de.telekom.eni.pandora.horizon.exception.JsonCacheException;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.Subscription;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResource;
 import de.telekom.eni.pandora.horizon.kubernetes.resource.SubscriptionResourceSpec;
@@ -76,7 +77,7 @@ class SubscriptionCacheMongoFallbackTest {
     }
 
     @Test
-    void shouldLookUpObjectIdLikeSubscriptionIdAsString() {
+    void shouldLookUpObjectIdLikeSubscriptionIdAsString() throws JsonCacheException {
         var objectIdLikeId = "507f1f77bcf86cd799439011";
         var collection = stubFindById(createMockSubscriptionDocument(objectIdLikeId, TEST_SUBSCRIPTION_TYPE));
 
@@ -87,7 +88,7 @@ class SubscriptionCacheMongoFallbackTest {
     }
 
     @Test
-    void testGetByKey() {
+    void testGetByKey() throws JsonCacheException {
 
         // Prepare test data and simulate mongo db
         SubscriptionMongoDocument mockDocument = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
@@ -152,7 +153,7 @@ class SubscriptionCacheMongoFallbackTest {
     }
 
     @Test
-    void testMapSubscriptionsPreservesTriggersAndEnvironment() {
+    void testMapSubscriptionsPreservesTriggersAndEnvironment() throws JsonCacheException {
         var document = createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE);
         var trigger = new SubscriptionTrigger();
         trigger.setResponseFilter(List.of("response.id"));
@@ -173,19 +174,64 @@ class SubscriptionCacheMongoFallbackTest {
         assertEquals("integration", result.getSpec().getEnvironment());
     }
 
+    @Test
+    void shouldSkipUnreadableDocumentInQueryAndKeepOthers() {
+        var valid = toDocument(createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE));
+        when(mongoTemplate.find(anyMongoQuery(), eq(Document.class), eq(SubscriptionCacheMongoFallback.COLLECTION_NAME)))
+                .thenReturn(List.of(unreadableDocument(), valid));
+
+        var result = subscriptionCacheMongoFallback.getQuery(Query.builder(SubscriptionMongoDocument.class)
+                .addMatcher("spec.subscription.type", TEST_SUBSCRIPTION_TYPE)
+                .build());
+
+        assertEquals(1, result.size());
+        assertEquals(TEST_SUBSCRIPTION_ID, result.getFirst().getSpec().getSubscription().getSubscriptionId());
+    }
+
+    @Test
+    void shouldSkipUnreadableDocumentInGetAllAndKeepOthers() {
+        var valid = toDocument(createMockSubscriptionDocument(TEST_SUBSCRIPTION_ID, TEST_SUBSCRIPTION_TYPE));
+        when(mongoTemplate.findAll(Document.class, SubscriptionCacheMongoFallback.COLLECTION_NAME))
+                .thenReturn(List.of(valid, unreadableDocument()));
+
+        var result = subscriptionCacheMongoFallback.getAll();
+
+        assertEquals(1, result.size());
+        assertEquals(TEST_SUBSCRIPTION_ID, result.getFirst().getSpec().getSubscription().getSubscriptionId());
+    }
+
+    @Test
+    void shouldReportUnreadableDocumentInLookupByIdLikeHazelcast() {
+        var collection = mockCollection(unreadableDocument());
+
+        var exception = assertThrows(JsonCacheException.class, () -> subscriptionCacheMongoFallback.getByKey("broken"));
+
+        assertInstanceOf(IllegalArgumentException.class, exception.getCause());
+        verify(collection).find(any(Bson.class));
+    }
+
+    private static Document unreadableDocument() {
+        return new Document("_id", "broken")
+                .append("spec", new Document("subscription", new Document("retryableStatusCodes", "no list")));
+    }
+
     private void stubFind(SubscriptionMongoDocument document) {
         when(mongoTemplate.find(anyMongoQuery(), eq(Document.class), eq(SubscriptionCacheMongoFallback.COLLECTION_NAME)))
                 .thenReturn(List.of(toDocument(document)));
     }
 
-    @SuppressWarnings("unchecked")
     private MongoCollection<Document> stubFindById(SubscriptionMongoDocument document) {
+        return mockCollection(toDocument(document));
+    }
+
+    @SuppressWarnings("unchecked")
+    private MongoCollection<Document> mockCollection(Document document) {
         MongoCollection<Document> collection = mock(MongoCollection.class);
         FindIterable<Document> iterable = mock(FindIterable.class);
         when(collection.find(any(Bson.class))).thenReturn(iterable);
         when(iterable.into(any())).thenAnswer(invocation -> {
             List<Document> target = invocation.getArgument(0);
-            target.add(toDocument(document));
+            target.add(document);
             return target;
         });
         when(mongoTemplate.execute(eq(SubscriptionCacheMongoFallback.COLLECTION_NAME), any(CollectionCallback.class)))
