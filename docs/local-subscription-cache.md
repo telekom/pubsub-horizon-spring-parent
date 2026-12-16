@@ -360,7 +360,7 @@ Behavior when the contract is violated:
 
 | Violation | Running pods | New pods | Signals |
 |---|---|---|---|
-| Invalid or duplicate entries, at most `max-invalid-snapshot-entries` | The snapshot is activated without these entries; their subscriptions are missing locally (Comet: not found, Multiplexer: no recipient, Pulsar: 403). All entries sharing a duplicate ID are skipped. Pods stay `FRESH`. | Same | `snapshot_invalid_entries` > 0, WARN `Skipped N invalid entries of subscription snapshot` with the first 20 IDs |
+| Invalid or duplicate entries, at most `max-invalid-snapshot-entries` | The snapshot is activated without these entries; their subscriptions are missing locally (Comet: not found, Multiplexer: no recipient, Pulsar: 403). All entries sharing a duplicate ID are skipped. Pods stay `FRESH`. | Same | `snapshot_invalid_entries` > 0, WARN `Skipped N invalid entries of subscription snapshot` listing their IDs |
 | More invalid or duplicate entries than allowed, count mismatch, deleted entries | When ACTIVATED references the snapshot: keep the previous snapshot and become `STALE`; local reads during grace, then fallback (`none`: stale local reads). Retried on the next ACTIVATED event, reconnect and periodic check (`reconcile-interval`). A failed PREPARED preload is only logged; status and counters are unchanged. | Stay `UNINITIALIZED`; startup fails after `initial-snapshot-timeout` if the local cache is required | `failures_total{reason="activation"}`, `snapshot_behind`, log `Could not activate subscription snapshot`; for PREPARED only log `Could not preload PREPARED subscription snapshot` |
 | Invalid ACTIVATED head (e.g. blank `snapshotId`, missing or negative `documentCount`) | Same as a missing ACTIVATED head: `STALE`, grace, then fallback | Startup fails if the local cache is required | `failures_total{reason="zookeeper_head_read"}`, log `Could not read ACTIVATED subscription head` |
 
@@ -729,7 +729,7 @@ calls, so probes on the aggregate `/actuator/health` never wait for the fallback
 | `horizon_local_subscription_cache_failures_total{reason}` | Counter | `activation`: failed activations including failed loads; `zookeeper_head_read`: ACTIVATED missing, invalid or unreadable. Counts attempts, not incidents. |
 | `horizon_local_subscription_cache_snapshot_load_seconds` | Timer | Count and total duration of successful snapshot loads |
 | `horizon_local_subscription_cache_snapshot_load_last_seconds` | Gauge | Duration of the last successful load |
-| `horizon_local_subscription_cache_snapshot_invalid_entries` | Gauge | Invalid entries skipped while loading the active snapshot; their subscriptions are missing locally. Alert on values above `0`. |
+| `horizon_local_subscription_cache_snapshot_invalid_entries` | Gauge | Invalid entries skipped while loading the **currently active** snapshot, i.e. the subscriptions missing locally right now. Alert on values above `0`. A snapshot that is rejected, for whatever reason (more than `max-invalid-snapshot-entries` invalid entries, document count mismatch, load timeout or read error), never becomes active, so it is not counted here and the gauge keeps the value of the previous active snapshot. A rejection shows as `failures_total{reason="activation"}`, `snapshot_behind`, `STALE` and the log `Could not activate subscription snapshot` with the cause. |
 
 ### Loggers
 
