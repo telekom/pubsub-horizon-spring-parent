@@ -119,10 +119,9 @@ public class FallbackSubscriptionCacheReader implements SubscriptionCacheReader 
     /** Marks the primary reader degraded and logs its failure. */
     private void primaryReadFailed(String operation, Exception exception) {
         if (primaryDegraded.compareAndSet(false, true)) {
-            log.warn("Primary subscription cache {} failed, using fallback until the primary recovers",
-                operation, exception);
+            log.warn("Primary subscription cache {} failed, using fallback for this read", operation, exception);
         } else {
-            log.debug("Primary subscription cache {} failed, using fallback", operation, exception);
+            log.debug("Primary subscription cache {} failed, using fallback for this read", operation, exception);
         }
     }
 

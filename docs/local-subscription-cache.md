@@ -767,7 +767,7 @@ on the root level.
 | `Unexpected failure in {PREPARED event\|ACTIVATED event\|reconnect\|periodic} subscription head reconciliation` | Unexpected failure in a watcher task; `WARN` with stack trace for exceptions, `ERROR` for `Error`s. The task is not cancelled. |
 | `Primary subscription cache is not ready yet` / `... is ready` / `... is not ready` / `... is ready again` | Switch between local reads and fallback; `WARN` only when the primary was ready before |
 | `Failed to determine primary subscription cache readiness, using fallback` / `Primary subscription cache readiness check recovered` | Readiness check of the local cache failed; first failure `WARN` with stack trace, repeats `DEBUG` |
-| `Primary subscription cache ... failed, using fallback until the primary recovers` | Local reads failed; fallback active |
+| `Primary subscription cache ... failed, using fallback for this read` | A local read failed and was served by the fallback; every read tries the primary again. First failure `WARN` with stack trace, repeats `DEBUG` until a primary read succeeds |
 | `Primary subscription cache recovered` | Local reads served again |
 
 ## Guarantees and boundaries
