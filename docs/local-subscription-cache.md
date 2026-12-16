@@ -607,8 +607,9 @@ The fallback reader delegates to `JsonCacheService`. It reads Hazelcast and, if 
 Hazelcast JSON, local snapshot entries and the MongoDB fallback all produce identical `SubscriptionResource` objects
 via `SubscriptionResourceJsonMapper.createObjectMapper()` (Jackson including the JSON filter operator
 (de)serializers). MongoDB documents are read as raw BSON and converted to plain JSON: dates become ISO-8601 strings,
-`Int64`/`Decimal128` become numbers, integral doubles are written without a fraction (`5.0` becomes `5`, as in the
-publisher's Hazelcast JSON, so that JSON filter values keep the same number type), `ObjectId` becomes a string and
+`Int64`/`Decimal128` become numbers, integral doubles below `1e21` are written as plain integers (`5.0` becomes `5`,
+`1.7E15` becomes `1700000000000000`, as in the publisher's Go JSON in Hazelcast, so that JSON filter values keep the
+same number type), `ObjectId` becomes a string and
 `_id` is ignored. A snapshot entry that cannot be
 mapped is skipped and counted as invalid (see `max-invalid-snapshot-entries`); a document that cannot be mapped is
 skipped by `getQuery`/`getAll` of the MongoDB fallback, as in Hazelcast, and logged by `_id` at most once a minute,

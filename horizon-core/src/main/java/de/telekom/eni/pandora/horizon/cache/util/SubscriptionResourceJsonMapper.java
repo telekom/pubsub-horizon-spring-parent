@@ -13,6 +13,7 @@ import org.bson.json.JsonMode;
 import org.bson.json.JsonWriterSettings;
 import org.bson.json.StrictJsonWriter;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 
 /**
@@ -21,8 +22,8 @@ import java.time.Instant;
  */
 public final class SubscriptionResourceJsonMapper {
 
-    // Integral doubles below this bound are converted to long without losing precision.
-    private static final double MAX_EXACT_INTEGRAL_DOUBLE = 1e15;
+    // Go's encoding/json, which writes the Hazelcast JSON, writes integral float64 values below 1e21 as plain integers.
+    private static final double MAX_PLAIN_INTEGRAL_DOUBLE = 1e21;
 
     // Plain JSON values as in the Hazelcast JSON written by the publisher, not MongoDB extended JSON.
     private static final JsonWriterSettings JSON_SETTINGS = JsonWriterSettings.builder()
@@ -62,8 +63,10 @@ public final class SubscriptionResourceJsonMapper {
     }
 
     /**
-     * Writes integral doubles without a fraction, as the publisher's Go JSON in Hazelcast does. Otherwise a filter value
-     * stored as {@code 5.0} would become a {@link Double} instead of an {@link Integer} and compare differently.
+     * Writes integral doubles below 1e21 as plain integers, as the publisher's Go JSON in Hazelcast does. Otherwise a
+     * filter value stored as {@code 5.0} or {@code 1.7E15} would become a {@link Double} instead of an {@link Integer}
+     * or {@link Long} and compare differently. {@link BigDecimal#valueOf(double)} uses the shortest decimal digits, as
+     * Go does, so values beyond the {@code long} range get the same digits as well.
      */
     private static void writeDouble(Double value, StrictJsonWriter writer) {
         if (!Double.isFinite(value)) {
@@ -71,8 +74,8 @@ public final class SubscriptionResourceJsonMapper {
             writer.writeStartObject();
             writer.writeString("$numberDouble", value.toString());
             writer.writeEndObject();
-        } else if (value == Math.rint(value) && Math.abs(value) < MAX_EXACT_INTEGRAL_DOUBLE) {
-            writer.writeNumber(Long.toString(value.longValue()));
+        } else if (value == Math.rint(value) && Math.abs(value) < MAX_PLAIN_INTEGRAL_DOUBLE) {
+            writer.writeNumber(BigDecimal.valueOf(value).toBigIntegerExact().toString());
         } else {
             writer.writeNumber(Double.toString(value));
         }

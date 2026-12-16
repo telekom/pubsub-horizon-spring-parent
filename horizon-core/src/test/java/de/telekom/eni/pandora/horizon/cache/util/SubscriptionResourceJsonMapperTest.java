@@ -16,6 +16,8 @@ import org.bson.Document;
 import org.bson.types.Decimal128;
 import org.bson.types.ObjectId;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -75,6 +77,28 @@ class SubscriptionResourceJsonMapperTest {
         var fromHazelcast = objectMapper.readValue(json, SubscriptionResource.class);
 
         assertSameContent(fromHazelcast, jsonMapper.fromDocument(Document.parse(json)));
+    }
+
+    // Expected values are the output of Go's encoding/json, which writes the Hazelcast JSON.
+    @ParameterizedTest
+    @CsvSource({
+        "999999999999999.0, 999999999999999",
+        "1.7E15, 1700000000000000",
+        "1.2345678901234568E18, 1234567890123456800",
+        "1.0E20, 100000000000000000000",
+        "1.0E21, 1e+21"
+    })
+    void mapsLargeDoublesLikeGoJsonInHazelcast(double storedValue, String hazelcastJson) throws Exception {
+        var json = """
+            {"spec":{"environment":"e","subscription":{"subscriptionId":"s","type":"t",
+            "trigger":{"advancedSelectionFilter":{"eq":{"field":"$.x","value":%s}}}}}}""";
+        var fromHazelcast = objectMapper.readValue(json.formatted(hazelcastJson), SubscriptionResource.class);
+
+        var document = Document.parse(json.formatted("0"));
+        document.get("spec", Document.class).get("subscription", Document.class).get("trigger", Document.class)
+            .get("advancedSelectionFilter", Document.class).get("eq", Document.class).put("value", storedValue);
+
+        assertSameContent(fromHazelcast, jsonMapper.fromDocument(document));
     }
 
     @Test
